@@ -80,3 +80,5 @@ Unity 6.5 기반 Android 인형뽑기 프로토타입. 접촉 물리 집기·운
 12주차에는 토끼 장난감집 시안을 바탕으로 둥근 얇은 프레임·작은 귀·크림/핑크 외장과 얕은 조작 선반을 적용했습니다. [12주차 외형 개선·검증 기록](docs/android/reports/android-week-12-results.html)에서 실제 실행 화면을 확인할 수 있습니다.
 
 14주차에는 분홍 외장·토끼 패널, 은은한 LED, 조준원·제어봉·버튼 반응과 둥근 토끼 아이콘을 적용했습니다. [14주차 결과·검증 상태](docs/android/reports/android-week-14-results.html).
+
+15주차에는 조준원을 하나로 복원하고 배경음악·음량 설정·둥근 토끼 얼굴과 짧은 귀를 적용했습니다. [15주차 결과·검증 상태](docs/android/reports/android-week-15-results.html).

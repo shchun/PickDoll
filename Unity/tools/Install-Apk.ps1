@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory=$true)][string]$Serial, [ValidateSet(1,2,3,4,5,6,7,8,9,10,11,12,13,14)][int]$Week=1)
+param([Parameter(Mandatory=$true)][string]$Serial, [ValidateSet(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15)][int]$Week=1)
 $ErrorActionPreference = 'Stop'
 $apkPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\Builds\Android\PickDoll-week01.apk'))
 if ($Week -eq 2) { $apkPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\Builds\Week02\Android\PickDoll-week02.apk')) }
@@ -14,6 +14,7 @@ if ($Week -eq 11) { $apkPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '
 if ($Week -eq 12) { $apkPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\Builds\Week12\Android\PickDoll-week12.apk')) }
 if ($Week -eq 13) { $apkPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\Builds\Week13\Android\PickDoll-week13.apk')) }
 if ($Week -eq 14) { $apkPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\Builds\Week14\Android\PickDoll-week14.apk')) }
+if ($Week -eq 15) { $apkPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\Builds\Week15\Android\PickDoll-week15.apk')) }
 if (-not (Test-Path -LiteralPath $apkPath)) { throw 'Build the Android APK first.' }
 $adbCommand = Get-Command adb -ErrorAction Stop
 $deviceState = & $adbCommand.Source -s $Serial get-state 2>&1
