@@ -70,8 +70,10 @@ namespace PickDoll
             stock&=lying>=2&&receiver.Count==0;passed&=stock;report.AppendLine("seven_prizes_seven_species_stable="+stock+"; lying="+lying);
             for(int i=0;i<3;i++){cycle.machine.ResetPosition();yield return new WaitForSeconds(2);bool resetHome=Vector2.Distance(cycle.machine.Aim,receiver.holeCenter)<.003f&&Mathf.Abs(cycle.hub.position.y-cycle.topHeight)<.03f&&!cycle.CanPress;passed&=resetHome;report.AppendLine("new_round_home_"+i+"="+resetHome);}
             bool clean=!feedback.Visible&&feedback.AcceptedCount==0;passed&=clean;report.AppendLine("no_success_on_start_or_new_round="+clean);
-            var soundButton=GameObject.Find("Sound toggle").GetComponent<UnityEngine.UI.Button>();
-            var hapticButton=GameObject.Find("Haptics toggle").GetComponent<UnityEngine.UI.Button>();
+            var buttons=FindObjectsByType<UnityEngine.UI.Button>(FindObjectsInactive.Include,FindObjectsSortMode.None);
+            bool settings=cycle.GetComponent<AudioSettingsPanel>();
+            var soundButton=buttons.First(b=>b.name==(settings?"Master sound":"Sound toggle"));
+            var hapticButton=buttons.First(b=>b.name==(settings?"Vibration":"Haptics toggle"));
             bool oldSound=feedback.SoundEnabled,oldHaptic=feedback.HapticsEnabled;soundButton.onClick.Invoke();hapticButton.onClick.Invoke();feedback.LoadPreferences();
             bool preferences=feedback.SoundEnabled!=oldSound&&feedback.HapticsEnabled!=oldHaptic;passed&=preferences;report.AppendLine("sound_haptics_buttons_and_saved_preferences="+preferences);soundButton.onClick.Invoke();hapticButton.onClick.Invoke();
             var orbit=FindAnyObjectByType<OrbitView>();
@@ -103,11 +105,13 @@ namespace PickDoll
             cameraArea.OnPointerDown(first);cameraArea.OnPointerDown(second);float yaw=orbit.yaw;
             second.position=new Vector2(400,600);cameraArea.OnDrag(second);
             bool pinch=Mathf.Abs(orbit.Zoom-2)<.001f&&Mathf.Abs(orbit.yaw-yaw)<.001f;
-            yield return null;yield return new WaitForEndOfFrame();ScreenCapture.CaptureScreenshot(Path.Combine(output,"week11-zoom.png"));
             second.position=new Vector2(800,600);cameraArea.OnDrag(second);pinch&=orbit.Zoom==2;
             second.position=new Vector2(225,600);cameraArea.OnDrag(second);pinch&=orbit.Zoom==1;
             orbit.ZoomByRatio(2);orbit.NextPreset();pinch&=orbit.Zoom==1;
             cameraArea.OnPointerUp(second);float afterPinch=orbit.yaw;first.position+=Vector2.right*40;cameraArea.OnDrag(first);pinch&=Mathf.Abs(orbit.yaw-afterPinch)<.001f;cameraArea.CancelTouches();
+            // Capture after ending the synthetic gesture: an OS focus change during a
+            // screenshot correctly cancels touches and must not corrupt the fixture.
+            orbit.ZoomByRatio(2);yield return null;yield return new WaitForEndOfFrame();ScreenCapture.CaptureScreenshot(Path.Combine(output,"week11-zoom.png"));orbit.ZoomByRatio(.5f);
             passed&=pinch;report.AppendLine("pinch_1_to_2_limits_view_reset_no_yaw_jump="+pinch);
             bool removed=FindObjectsByType<HoldControl>().Length==0&&!FindObjectsByType<UnityEngine.UI.Text>().Any(t=>t.text.StartsWith("PRECISION"));
             passed&=removed;report.AppendLine("direction_and_precision_buttons_removed="+removed);
@@ -120,6 +124,30 @@ namespace PickDoll
             foreach(var target in new[]{origin,action}){target.GetWorldCorners(corners);layout&=corners[0].x>=Screen.safeArea.xMin-.5f&&corners[2].x<=Screen.safeArea.xMax+.5f&&corners[0].y>=Screen.safeArea.yMin-.5f;}
             passed&=layout;report.AppendLine($"safe_touch_layout_{Screen.width}x{Screen.height}="+layout);
             if(Environment.GetCommandLineArgs().Contains("--pickdoll-week11-ui")) {
+                var audioSettings=cycle.GetComponent<AudioSettingsPanel>();
+                if(audioSettings){
+                    GameObject.Find("Audio settings").GetComponent<UnityEngine.UI.Button>().onClick.Invoke();yield return null;
+                    var audioPanel=(RectTransform)GameObject.Find("Audio settings panel").transform;
+                    audioPanel.GetWorldCorners(corners);bool fits=corners[0].x>=Screen.safeArea.xMin&&corners[2].x<=Screen.safeArea.xMax&&corners[0].y>=Screen.safeArea.yMin&&corners[2].y<=Screen.safeArea.yMax;
+                    passed&=fits;report.AppendLine("audio_panel_safe_area="+fits);
+                    float oldMusic=audioSettings.MusicVolume,oldEffects=audioSettings.EffectsVolume;
+                    GameObject.Find("Music volume").GetComponent<UnityEngine.UI.Slider>().value=.7f;
+                    GameObject.Find("Effects volume").GetComponent<UnityEngine.UI.Slider>().value=.3f;
+                    yield return null;
+                    bool volumes=Mathf.Abs(audioSettings.MusicVolume-.7f)<.001f&&Mathf.Abs(audioSettings.EffectsVolume-.3f)<.001f;
+                    var music=cycle.GetComponents<AudioSource>().First(s=>s.clip==audioSettings.music);
+                    audioSettings.SendMessage("OnApplicationFocus",true);
+                    feedback.SetSound(true);yield return new WaitForSecondsRealtime(.25f);bool starts=music.isPlaying;
+                    feedback.SetSound(false);yield return new WaitForSecondsRealtime(.1f);bool muted=!music.isPlaying;
+                    feedback.SetSound(true);yield return new WaitForSecondsRealtime(.1f);
+                    audioSettings.SendMessage("OnApplicationPause",true);yield return null;bool background=!music.isPlaying;
+                    audioSettings.SendMessage("OnApplicationPause",false);yield return new WaitForSecondsRealtime(.25f);bool resumed=music.isPlaying;
+                    passed&=volumes&&starts&&muted&&background&&resumed;
+                    report.AppendLine($"audio_sliders={volumes}; music_started={starts}; muted={muted}; pause_callback={background}; resume_callback={resumed}; load={audioSettings.music.loadState}");
+                    yield return new WaitForEndOfFrame();ScreenCapture.CaptureScreenshot(Path.Combine(output,$"settings-{Screen.width}x{Screen.height}.png"));
+                    audioSettings.SetMusicVolume(oldMusic);audioSettings.SetEffectsVolume(oldEffects);feedback.SetSound(oldSound);
+                    GameObject.Find("Close settings").GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+                }
                 var uiBook=FindAnyObjectByType<CollectionBook>();uiBook.SetOpen(true);yield return null;var modal=(RectTransform)GameObject.Find("Collection modal").transform;modal.GetWorldCorners(corners);bool bookFits=corners[0].x>=Screen.safeArea.xMin&&corners[2].x<=Screen.safeArea.xMax&&corners[0].y>=Screen.safeArea.yMin&&corners[2].y<=Screen.safeArea.yMax;passed&=bookFits;report.AppendLine("book_safe_area="+bookFits);yield return new WaitForEndOfFrame();ScreenCapture.CaptureScreenshot(Path.Combine(output,$"book-layout-{Screen.width}x{Screen.height}.png"));uiBook.SetOpen(false);
                 yield return new WaitForEndOfFrame();ScreenCapture.CaptureScreenshot(Path.Combine(output,$"ui-layout-{Screen.width}x{Screen.height}.png"));
                 File.WriteAllText(Path.Combine(output,$"ui-layout-{Screen.width}x{Screen.height}.txt"),(passed?"PASS\n":"FAIL\n")+report);

@@ -1,6 +1,6 @@
 # PickDoll Android — Unity
 
-현재 작업 씬은 `Assets/PickDoll/Scenes/Week14.unity`입니다. Android 0.14.0 / code 18로 외장·LED·조작부 반응과 둥근 토끼 아이콘을 적용했습니다. `tools/Run-Unity.ps1 -Week 14`와 `tools/Test-Week14.ps1`을 사용합니다. [14주차 결과·검증 상태](../docs/android/reports/android-week-14-results.html)를 참고하세요. 아래의 이전 주차 설명은 구현 이력입니다.
+현재 작업 씬은 `Assets/PickDoll/Scenes/Week15.unity`입니다. Android 0.15.1 / code 20로 조준원을 하나로 복원하고 배경음악·음량 설정·토끼 얼굴과 귀를 개선했습니다. `tools/Run-Unity.ps1 -Week 15`와 `tools/Test-Week15.ps1`을 사용합니다. [15주차 결과·검증 상태](../docs/android/reports/android-week-15-results.html)를 참고하세요. 아래의 이전 주차 설명은 구현 이력입니다.
 
 Unity 6.5 (`6000.5.5f1`) / URP 17.5.0 / Input System 1.19.0 / uGUI 2.5.0.
 
