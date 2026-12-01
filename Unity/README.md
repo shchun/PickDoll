@@ -1,6 +1,6 @@
 # PickDoll Android — Unity
 
-현재 작업 씬은 `Assets/PickDoll/Scenes/Week09.unity`다. 획득 피드백·음향/진동 설정과 사진 기반 집게·외장의 PC 최종 검사를 통과했다. S26에 0.9.0 / code 11을 설치·실행하고 기존 영수증 20개 보존 및 진동 권한을 확인했다. 품평에서 집계·성공 효과·진동 체감·미세 회전 개선 요청을 받았고, 사용자 지시로 10주차에 반영한다. 9주차 현재 범위로 PR을 준비한다. `-Week 9` 빌드와 `tools/Test-Week09.ps1`을 사용한다. [9주차 보고서](../docs/android/reports/android-week-9-results.html)에 실제 검증 상태를 기록한다. 아래 설명은 이전 검증 버전의 기록이다.
+현재 작업 씬은 `Assets/PickDoll/Scenes/Week14.unity`입니다. Android 0.14.0 / code 18로 외장·LED·조작부 반응과 둥근 토끼 아이콘을 적용했습니다. `tools/Run-Unity.ps1 -Week 14`와 `tools/Test-Week14.ps1`을 사용합니다. [14주차 결과·검증 상태](../docs/android/reports/android-week-14-results.html)를 참고하세요. 아래의 이전 주차 설명은 구현 이력입니다.
 
 Unity 6.5 (`6000.5.5f1`) / URP 17.5.0 / Input System 1.19.0 / uGUI 2.5.0.
 
@@ -206,3 +206,9 @@ GitHub Actions의 `Unity Cloud Build`를 수동 실행하면 Unity 공식 클라
 `tools/Get-DeviceDiagnostics.ps1 -Serial <device>` retrieves the two bounded local diagnostic files. Match screenshot timestamps with the ISO timestamp and UTC offset in each line. No automatic upload occurs.
 
 Week 13 Android builds also run `python tools/Verify-AndroidIcons.py Builds/Week13/Android/PickDoll-week13.apk` (requires Pillow). This checks the packaged adaptive icon layers at every density so an opaque foreground cannot hide the mascot.
+
+## 14주차 · 외장·조작부·아이콘
+
+현재 씬은 `Assets/PickDoll/Scenes/Week14.unity`입니다. `tools/Run-Unity.ps1 -Week 14 -Task Preview|Validate|Windows|Android|All`과 `tools/Test-Week14.ps1`을 사용합니다. Android 0.14.0 / code 18. 무선 ADB 연결 후에도 `tools/Install-Apk.ps1 -Week 14 -Serial <기기>`로 덮어쓰기 설치할 수 있습니다. 기존 수집 기록을 유지합니다.
+
+둥근 토끼 아이콘은 `python tools/Create-Branding14.py`로 재생성합니다. APK 빌드 후 적응형 아이콘의 전경·배경을 자동 검사합니다. [14주차 결과](../docs/android/reports/android-week-14-results.html).
