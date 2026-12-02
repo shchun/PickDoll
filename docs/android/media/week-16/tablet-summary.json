@@ -1,0 +1,36 @@
+{
+  "status": "PASS",
+  "version": "0.16.0",
+  "elapsedSeconds": 1800.005615234375,
+  "attempts": 159,
+  "completedCycles": 158,
+  "timeouts": 0,
+  "collected": 125,
+  "performance": {
+    "version": "0.16.0",
+    "platform": "Android",
+    "device": "samsung SM-X820",
+    "frames": 107029,
+    "pauses": 1,
+    "resumes": 1,
+    "exceptions": 0,
+    "missingJoints": 0,
+    "thermalStatus": 0,
+    "activeSeconds": 1785.1373291015625,
+    "meanFps": 59.95561218261719,
+    "p50Ms": 17.0,
+    "p95Ms": 17.0,
+    "maxMs": 74.96308135986328,
+    "allocatedMb": 72.00685119628906,
+    "peakAllocatedMb": 72.00685119628906,
+    "maxAnchorErrorMm": 4.998876094818115,
+    "batteryC": 28.100000381469727
+  },
+  "jointDiagnostics": {
+    "firstElapsedSeconds": 0.192,
+    "lastElapsedSeconds": 1800.082,
+    "records": 1583,
+    "largeProjectionEvents": 0,
+    "jointAnomalyEvents": 0
+  }
+}

@@ -1,0 +1,9 @@
+PASS
+batch_0=True; pos=(-0.23, 0.14, -1.03); rotation=(88.64, 180.00, 180.00)
+batch_1=True; pos=(-0.23, 0.14, -1.00); rotation=(88.50, 204.11, 204.34)
+batch_2=True; pos=(-0.22, 0.14, -0.91); rotation=(84.56, 350.62, 352.34)
+batch_3=True; pos=(-0.22, 0.16, -0.88); rotation=(331.10, 359.97, 0.01)
+batch_4=True; pos=(-0.24, 0.13, -0.94); rotation=(86.30, 2.84, 3.14)
+batch_5=True; pos=(-0.22, 0.12, -0.85); rotation=(282.32, 179.67, 179.82)
+batch_6=True; pos=(-0.23, 0.13, -0.93); rotation=(86.03, 1.72, 1.89)
+refill=1; total=7; silence=True

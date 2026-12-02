@@ -38,6 +38,7 @@ namespace PickDoll
         private Material[] lamps;
         private Color[] emissions;
         private float age=3,pulse;
+        private float acquisitionSoundDuration;
         private bool paused;
         private string key="PickDoll.feedback";
         private Font font;
@@ -74,8 +75,8 @@ namespace PickDoll
         private void Update(){
             if(paused)return;
             if(arcadeStyle){toast.anchoredPosition=new Vector2(0,(safeArea.rect.height+(gameView?gameView.controlsHeight:440))/2);toast.sizeDelta=new Vector2(Mathf.Min(740,safeArea.rect.width-40),350);}
-            float duration=arcadeStyle?(restockCard?1.4f:1.1f):celebration?1.85f:1.15f;
-            if(age>=duration&&names.Count>0){restockCard=false;CurrentName=names.Dequeue();title.text=CurrentName;int chain=comboCounts.Dequeue();banner.text=chain>1?$"{chain} COMBO! +1":celebration?"YOU GOT IT! +1":"GOT IT! +1";DrawFace(species.Dequeue());age=0;pulse=.65f;PresentedCount++;toast.gameObject.SetActive(true);if(arcadeStyle&&arcade)arcade.PlayAcquisition(chain);else if(SoundEnabled)speaker.PlayOneShot(chime);if(HapticsEnabled)Vibrate();}
+            float duration=arcadeStyle?(restockCard?1.4f:Mathf.Max(1.1f,SoundEnabled?acquisitionSoundDuration:0)):celebration?1.85f:1.15f;
+            if(age>=duration&&names.Count>0){restockCard=false;CurrentName=names.Dequeue();title.text=CurrentName;int chain=comboCounts.Dequeue();banner.text=chain>1?$"{chain} COMBO! +1":celebration?"YOU GOT IT! +1":"GOT IT! +1";DrawFace(species.Dequeue());age=0;pulse=.65f;PresentedCount++;toast.gameObject.SetActive(true);if(arcadeStyle&&arcade){var clip=arcade.AcquisitionClip(chain);acquisitionSoundDuration=clip?clip.length+.05f:0;arcade.PlayAcquisition(chain);}else if(SoundEnabled)speaker.PlayOneShot(chime);if(HapticsEnabled)Vibrate();}
             age+=Time.unscaledDeltaTime;pulse=Mathf.Max(0,pulse-Time.unscaledDeltaTime);
             float scale=1+.16f*Mathf.Sin(Mathf.Clamp01(pulse/.65f)*Mathf.PI);counter.localScale=Vector3.one*scale;
             for(int i=0;i<lamps.Length;i++)lamps[i].SetColor("_EmissionColor",emissions[i]*(1+.55f*pulse/.65f));

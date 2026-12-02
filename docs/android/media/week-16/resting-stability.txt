@@ -1,0 +1,7 @@
+PASS
+3 lying=False stable=True vertical=1.000 pos=(0.17, 0.73, 0.16)
+3 lying=True stable=True vertical=0.053 pos=(0.17, 0.71, 0.16)
+4 lying=False stable=True vertical=1.000 pos=(0.17, 0.73, 0.16)
+4 lying=True stable=True vertical=0.011 pos=(0.17, 0.71, 0.16)
+6 lying=False stable=True vertical=1.000 pos=(0.17, 0.73, 0.16)
+6 lying=True stable=True vertical=0.011 pos=(0.17, 0.71, 0.16)
