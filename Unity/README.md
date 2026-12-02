@@ -1,12 +1,18 @@
 # PickDoll Android — Unity
 
-현재 작업 씬은 `Assets/PickDoll/Scenes/Week15.unity`입니다. Android 0.15.1 / code 20로 조준원을 하나로 복원하고 배경음악·음량 설정·토끼 얼굴과 귀를 개선했습니다. `tools/Run-Unity.ps1 -Week 15`와 `tools/Test-Week15.ps1`을 사용합니다. [15주차 결과·검증 상태](../docs/android/reports/android-week-15-results.html)를 참고하세요. 아래의 이전 주차 설명은 구현 이력입니다.
+현재 작업 씬은 `Assets/PickDoll/Scenes/Week16.unity`입니다. Android 0.16.1 / code 22에 로컬 성능 진단·선택 실행하는 장시간 검사·콤보 단계별 획득 효과음을 추가했습니다. `tools/Run-Unity.ps1 -Week 16`와 `tools/Test-Week16.ps1`을 사용합니다. [16주차 결과·검증 상태](../docs/android/reports/android-week-16-results.html)를 참고하세요. 아래의 이전 주차 설명은 구현 이력입니다.
+
+16주차 미리보기(`-Task Preview`)는 DX12로 실행합니다. Intel Iris Xe에서 Android 타깃+DX11 에디터에 흰 점이 생기는 [Unity UUM-121981](https://issuetracker.unity.com/issues/6091/flickering-bright-white-dots-in-the-scene-when-the-android-platform-is-selected-and-dx11-graphics-api-is-used-with-irisr-xe-graphics-gpu) 대응입니다. 직접 에디터를 열 때도 `Unity.exe -projectPath <프로젝트 Unity 폴더> -force-d3d12`를 사용합니다. Windows 플레이어와 Android GLES3 설정은 그대로입니다.
+
+성능 기록은 앱 전용 `performance/current.csv`, `previous.csv`(각 약 64KiB), `summary.json`에 로컬로만 저장합니다. 시작 10초와 백그라운드 시간을 제외하며 프레임·Unity 할당 메모리·관절·지원 기기의 배터리 온도/발열 상태를 기록합니다. 배터리 온도는 CPU 온도가 아닙니다.
+
+장시간 검사는 Windows 실행 인자 `--pickdoll-week16-soak --soak-seconds=1800`, Android 시작 Intent `--ez pickdoll.soak true --ei pickdoll.soak.seconds 1800`으로만 실행합니다. 실제 조작·집기·새 판 경로를 사용하고 수집은 별도 캐시 저장소로 격리합니다. 결과는 `performance/soak.json`입니다. 완료 후 Android 앱을 강제 종료하고 일반 런처로 다시 실행하면 실제 기록으로 돌아갑니다. 테스트 실행 중에는 자동 조작하므로 일반 플레이와 동시에 사용하지 않습니다.
 
 Unity 6.5 (`6000.5.5f1`) / URP 17.5.0 / Input System 1.19.0 / uGUI 2.5.0.
 
 다음 1주차 설명은 초기 구현 기록이다. 1주차는 **기계와 이동 조작을 검증하는 프로토타입**이다. 인형 집기, 획득, 도감, 저장, Google Play Games는 아직 구현하지 않는다. 화면의 곰 3개는 물리 검증 전 임시 모델이며 최종 인형이 아니다. UI는 시스템 글꼴의 재배포를 피하기 위해 Unity 기본 글꼴과 영문을 임시 사용한다.
 
-## 현재 7주차 실행
+## 7주차 실행 이력
 
 Unity Hub에서 `Assets/PickDoll/Scenes/Week07.unity`를 실행한다. `tools/Run-Unity.ps1 -Week 7 -Task Generate|Validate|Windows|Android`를 지원한다.
 

@@ -21,6 +21,7 @@ namespace PickDoll
         private static readonly string testDirectory="PickDoll-Week07-"+Guid.NewGuid().ToString("N");
         public static string DefaultPath {
             get {
+                if(WeekSixteenSoak.Requested)return System.IO.Path.Combine(Application.temporaryCachePath,testDirectory,"collection.json");
                 var args=Environment.GetCommandLineArgs();
                 if(args.Contains("--pickdoll-week11-test")||args.Contains("--pickdoll-week11-ui")||args.Contains("--pickdoll-week10-test")||args.Contains("--pickdoll-week10-ui")||args.Contains("--pickdoll-week07-test")||args.Contains("--pickdoll-week07-ui")||args.Contains("--pickdoll-week08-test")||args.Contains("--pickdoll-week08-ui")||args.Contains("--pickdoll-week09-test")||args.Contains("--pickdoll-week09-ui"))
                     return System.IO.Path.Combine(System.IO.Path.GetTempPath(),testDirectory,"collection.json");

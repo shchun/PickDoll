@@ -1,6 +1,6 @@
 param(
     [ValidateSet('Generate','Validate','Windows','Android','Preview','All')][string]$Task = 'Generate',
-    [ValidateSet(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15)][int]$Week = 1,
+    [ValidateSet(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16)][int]$Week = 1,
     [string]$Editor = 'C:\Program Files\Unity\Hub\Editor\6000.5.5f1\Editor\Unity.exe'
 )
 $ErrorActionPreference = 'Stop'
@@ -22,10 +22,14 @@ if ($Week -eq 12) { $methods = @{ Generate='PickDoll.Editor.WeekTwelveBuilder.Ge
 if ($Week -eq 13) { $methods = @{ Generate='PickDoll.Editor.WeekThirteenBuilder.Generate'; Validate='PickDoll.Editor.WeekThirteenBuilder.Check'; Windows='PickDoll.Editor.WeekThirteenBuilder.BuildWindows'; Android='PickDoll.Editor.WeekThirteenBuilder.BuildAndroid'; All='PickDoll.Editor.WeekThirteenBuilder.BuildAll' } }
 if ($Week -eq 14) { $methods = @{ Generate='PickDoll.Editor.WeekFourteenBuilder.Generate'; Validate='PickDoll.Editor.WeekFourteenBuilder.Check'; Windows='PickDoll.Editor.WeekFourteenBuilder.BuildWindows'; Android='PickDoll.Editor.WeekFourteenBuilder.BuildAndroid'; Preview='PickDoll.Editor.WeekFourteenPreview.Run'; All='PickDoll.Editor.WeekFourteenBuilder.BuildAll' } }
 if ($Week -eq 15) { $methods = @{ Generate='PickDoll.Editor.WeekFifteenBuilder.Generate'; Validate='PickDoll.Editor.WeekFifteenBuilder.Check'; Windows='PickDoll.Editor.WeekFifteenBuilder.BuildWindows'; Android='PickDoll.Editor.WeekFifteenBuilder.BuildAndroid'; All='PickDoll.Editor.WeekFifteenBuilder.BuildAll'; Preview='PickDoll.Editor.WeekFifteenPreview.Run' } }
+if ($Week -eq 16) { $methods = @{ Generate='PickDoll.Editor.WeekSixteenBuilder.Generate'; Validate='PickDoll.Editor.WeekSixteenBuilder.Check'; Windows='PickDoll.Editor.WeekSixteenBuilder.BuildWindows'; Android='PickDoll.Editor.WeekSixteenBuilder.BuildAndroid'; Preview='PickDoll.Editor.WeekSixteenPreview.Run'; All='PickDoll.Editor.WeekSixteenBuilder.BuildAll' } }
 $logDirectory = Join-Path $projectPath 'Builds\Logs'
 New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
 $logPath = Join-Path $logDirectory "Week$Week-$Task.log"
 $arguments = @('-batchmode','-projectPath',('"'+$projectPath+'"'),'-executeMethod',$methods[$Task],'-logFile',('"'+$logPath+'"'))
+# UUM-121981: Android editor + Iris Xe + DX11 can produce white speckles.
+# Keep player graphics APIs unchanged; use DX12 for Week16 editor captures only.
+if ($Task -eq 'Preview' -and $Week -ge 16) { $arguments += '-force-d3d12' }
 if ($Task -ne 'Validate' -and $Task -ne 'Preview') { $arguments += '-quit' }
 if ($Task -eq 'Android') { $arguments += @('-buildTarget','Android') }
 $process = Start-Process -FilePath $Editor -ArgumentList $arguments -WindowStyle Hidden -PassThru
@@ -48,8 +52,9 @@ if ($Week -eq 12) { $markers = @{ Generate='PICKDOLL_WEEK12_SCENE_READY'; Valida
 if ($Week -eq 13) { $markers = @{ Generate='PICKDOLL_WEEK13_SCENE_READY'; Validate='PICKDOLL_WEEK13_VALIDATION_PASS'; Windows='PICKDOLL_WEEK13_WINDOWS_READY'; Android='PICKDOLL_WEEK13_ANDROID_READY'; All='PICKDOLL_WEEK13_ANDROID_READY' } }
 if ($Week -eq 14) { $markers = @{ Generate='PICKDOLL_WEEK14_SCENE_READY'; Validate='PICKDOLL_WEEK14_VALIDATION_PASS'; Windows='PICKDOLL_WEEK14_WINDOWS_READY'; Android='PICKDOLL_WEEK14_ANDROID_READY'; Preview='PICKDOLL_WEEK14_PREVIEW_READY'; All='PICKDOLL_WEEK14_ANDROID_READY' } }
 if ($Week -eq 15) { $markers = @{ Generate='PICKDOLL_WEEK15_SCENE_READY'; Validate='PICKDOLL_WEEK15_VALIDATION_PASS'; Windows='PICKDOLL_WEEK15_WINDOWS_READY'; Android='PICKDOLL_WEEK15_ANDROID_READY'; All='PICKDOLL_WEEK15_ANDROID_READY'; Preview='PICKDOLL_WEEK15_PREVIEW_READY' } }
+if ($Week -eq 16) { $markers = @{ Generate='PICKDOLL_WEEK16_SCENE_READY'; Validate='PICKDOLL_WEEK16_VALIDATION_PASS'; Windows='PICKDOLL_WEEK16_WINDOWS_READY'; Android='PICKDOLL_WEEK16_ANDROID_READY'; Preview='PICKDOLL_WEEK16_PREVIEW_READY'; All='PICKDOLL_WEEK16_ANDROID_READY' } }
 if (-not (Select-String -LiteralPath $logPath -SimpleMatch $markers[$Task] -Quiet)) { throw "Expected success marker missing. See $logPath" }
-if ($Week -in @(13,14,15) -and $Task -in @('Android','All')) {
+if ($Week -in @(13,14,15,16) -and $Task -in @('Android','All')) {
     & python (Join-Path $PSScriptRoot 'Verify-AndroidIcons.py') (Join-Path $projectPath "Builds\Week$Week\Android\PickDoll-week$Week.apk")
     if ($LASTEXITCODE -ne 0) { throw 'Packaged Android icon verification failed.' }
 }

@@ -37,15 +37,16 @@ bank={
  'combo':tune([(0,659.25,.24,.24,-.15),(.085,783.99,.24,.26,.15),(.17,1046.5,.26,.3,-.1),(.285,1318.51,.22,.3,.1),(.42,1046.5,.29,.52,0),(.42,659.25,.16,.48,-.12),(.42,783.99,.13,.48,.12),(.42,261.63,.17,.36,0)],1.02),
  'restock':tune([(0,392,.25,.28,-.18),(.12,523.25,.24,.28,.18),(.24,659.25,.25,.28,-.1),(.36,783.99,.23,.3,.1),(.50,1046.5,.29,.4,0),(.50,523.25,.12,.35,0)],.96),
 }
-def write(path,data):
+def write(path,data,peak_level=.72):
  data=sosfilt(butter(2,6500,fs=RATE,output='sos'),data,axis=0)
  data=np.tanh(data*1.12)
  peak=np.max(np.abs(data))
- if peak>0:data*=.72/peak
+ if peak>0:data*=peak_level/peak
  data[-int(RATE*.015):]*=np.linspace(1,0,int(RATE*.015))[:,None]
  with wave.open(str(path),'wb') as w:w.setnchannels(2);w.setsampwidth(2);w.setframerate(RATE);w.writeframes((data*32767).astype('<i2').tobytes())
-for name,data in bank.items():write(OUT/(name+'.wav'),data)
-preview=np.concatenate([bank['collect'],np.zeros((int(RATE*.35),2)),bank['combo'],np.zeros((int(RATE*.35),2)),bank['restock']])
-preview_path=ROOT.parent/'docs/android/media/week-11/arcade-preview.wav'
-write(preview_path,preview)
-print('Generated',len(bank),'effects; preview:',preview_path)
+if __name__ == '__main__':
+ for name,data in bank.items():write(OUT/(name+'.wav'),data)
+ preview=np.concatenate([bank['collect'],np.zeros((int(RATE*.35),2)),bank['combo'],np.zeros((int(RATE*.35),2)),bank['restock']])
+ preview_path=ROOT.parent/'docs/android/media/week-11/arcade-preview.wav'
+ write(preview_path,preview)
+ print('Generated',len(bank),'effects; preview:',preview_path)
