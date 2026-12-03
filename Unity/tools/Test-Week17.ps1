@@ -3,20 +3,20 @@ $ErrorActionPreference='Stop'
 $directory=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\Builds\Week17\Windows'))
 $game=Join-Path $directory 'PickDoll.exe'
 if(-not(Test-Path -LiteralPath $game)){throw 'Build Week17 Windows first'}
-$checks=Join-Path $directory 'Checks'
+$runId=[Guid]::NewGuid().ToString('N')
+$checks=Join-Path $directory ('Checks/'+$runId)
 New-Item -ItemType Directory -Path $checks -Force | Out-Null
-$report=Join-Path ([IO.Path]::GetTempPath()) 'PickDoll-Week17-*\game-services-ui.txt'
-$screenshot=Join-Path ([IO.Path]::GetTempPath()) 'PickDoll-Week17-*\game-services-ui.png'
-$oldChecks=Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Directory -Filter 'PickDoll-Week17-*' -ErrorAction SilentlyContinue
-foreach($oldCheck in $oldChecks){Remove-Item -LiteralPath (Join-Path $oldCheck.FullName 'game-services-ui.txt') -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath (Join-Path $oldCheck.FullName 'game-services-ui.png') -Force -ErrorAction SilentlyContinue}
-$player=Start-Process -FilePath $game -WorkingDirectory $directory -ArgumentList @('--pickdoll-week17-check','-screen-fullscreen','0','-screen-width',$Width,'-screen-height',$Height,'-logFile',('"'+(Join-Path $checks 'game-services-player.log')+'"')) -PassThru
+$runRoot=Join-Path ([IO.Path]::GetTempPath()) ('PickDoll-Week17-'+$runId)
+$report=Join-Path $runRoot 'game-services-ui.txt'
+$screenshot=Join-Path $runRoot 'game-services-ui.png'
+$player=Start-Process -FilePath $game -WorkingDirectory $directory -WindowStyle Hidden -ArgumentList @('--pickdoll-week17-check',('--pickdoll-week17-run='+$runId),'-screen-fullscreen','0','-screen-width',$Width,'-screen-height',$Height,'-logFile',('"'+(Join-Path $checks 'game-services-player.log')+'"')) -PassThru
+Write-Output ('Week17 run '+$runId+'; evidence: '+$runRoot+'; log: '+$checks)
 $deadline=[DateTime]::UtcNow.AddSeconds(75)
 while(-not $player.WaitForExit(1000)){
     if([DateTime]::UtcNow -gt $deadline){Stop-Process -Id $player.Id;throw 'Week17 UI check timed out'}
 }
-$reportFile=Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'game-services-ui.txt' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Directory.Name -like 'PickDoll-Week17-*' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-$screenshotFile=if($reportFile){Join-Path $reportFile.DirectoryName 'game-services-ui.png'}
-if(-not $reportFile){throw 'Missing isolated Week17 UI report'}
-if(-not(Test-Path -LiteralPath $screenshotFile)){throw 'Missing fresh isolated Week17 UI screenshot'}
-Get-Content -LiteralPath $reportFile.FullName
-if($player.ExitCode -ne 0 -or (Get-Content -LiteralPath $reportFile.FullName -TotalCount 1) -ne 'PASS'){throw 'Week17 UI check failed'}
+$player.Refresh()
+if(-not(Test-Path -LiteralPath $report)){throw "Missing Week17 UI report for run $runId"}
+if(-not(Test-Path -LiteralPath $screenshot)){throw "Missing Week17 UI screenshot for run $runId"}
+Get-Content -LiteralPath $report
+if($player.ExitCode -ne 0 -or (Get-Content -LiteralPath $report -TotalCount 1) -ne 'PASS'){throw 'Week17 UI check failed'}

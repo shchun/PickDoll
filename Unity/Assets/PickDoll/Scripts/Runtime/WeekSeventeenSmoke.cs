@@ -40,10 +40,6 @@ namespace PickDoll
             Verify(WeekSeventeenCheckIsolation.IsIsolatedPath(cycle.GetComponent<PerformanceDiagnostics>().OutputDirectory), "isolated_performance_before_first_write");
             Verify(GameServicesController.DiagnosticsPathIsIsolated, "isolated_game_services_diagnostics");
             Verify(AudioSettingsPanel.PreferencesAreIsolated && AcquisitionFeedback.PreferencesAreIsolated, "user_preferences_not_accessed");
-            Verify(WeekSeventeenCheckIsolation.IsIsolatedPath(LocalDiagnostics.DirectoryPath), "isolated_diagnostics_before_first_write");
-            Verify(WeekSeventeenCheckIsolation.IsIsolatedPath(cycle.GetComponent<PerformanceDiagnostics>().OutputDirectory), "isolated_performance_before_first_write");
-            Verify(GameServicesController.DiagnosticsPathIsIsolated, "isolated_game_services_diagnostics");
-            Verify(AudioSettingsPanel.PreferencesAreIsolated && AcquisitionFeedback.PreferencesAreIsolated, "user_preferences_not_accessed");
             Verify(!controller.Session.IsAuthenticated && !controller.Session.CanSignIn, "empty_configuration_never_claims_online_success");
             for (int i = 0; i < 9; i++) Verify(receiver.Store.Commit("week17-ui-" + i, "rabbit", out _), "seed_test_receipt_" + i);
             var settings = FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None).First(b => b.name == "Audio settings");
@@ -57,10 +53,6 @@ namespace PickDoll
             Verify(controller.Session.Total == 10 && controller.Session.MilestoneState(10) == MilestoneSyncState.WaitingForSetup, "local_milestone_is_ready_not_falsely_sent");
             controller.SignInOrRetry(); yield return null;
             Verify(!controller.Session.IsAuthenticated && receiver.Count == 10, "unavailable_signin_preserves_collection");
-            var audio = cycle.GetComponent<AudioSettingsPanel>(); var feedback = cycle.GetComponent<AcquisitionFeedback>();
-            audio.SetMusicVolume(.17f); audio.SetEffectsVolume(.23f); feedback.SetSound(false); feedback.SetHaptics(false);
-            audio.SetMusicVolume(.35f); audio.SetEffectsVolume(.8f); feedback.SetSound(true); feedback.SetHaptics(true);
-            Verify(AudioSettingsPanel.PreferencesAreIsolated && AcquisitionFeedback.PreferencesAreIsolated, "settings_changes_remain_memory_only");
             var audio = cycle.GetComponent<AudioSettingsPanel>(); var feedback = cycle.GetComponent<AcquisitionFeedback>();
             audio.SetMusicVolume(.17f); audio.SetEffectsVolume(.23f); feedback.SetSound(false); feedback.SetHaptics(false);
             audio.SetMusicVolume(.35f); audio.SetEffectsVolume(.8f); feedback.SetSound(true); feedback.SetHaptics(true);

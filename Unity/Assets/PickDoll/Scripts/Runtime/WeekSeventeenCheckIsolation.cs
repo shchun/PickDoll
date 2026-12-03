@@ -12,7 +12,17 @@ namespace PickDoll
     {
         public const string Argument = "--pickdoll-week17-check";
         static readonly bool requested = Environment.GetCommandLineArgs().Contains(Argument);
-        static readonly string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PickDoll-Week17-" + Guid.NewGuid().ToString("N"));
+        static readonly string root = CreateRoot();
+        static string CreateRoot()
+        {
+            const string prefix = "--pickdoll-week17-run=";
+            string option = Environment.GetCommandLineArgs().FirstOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal));
+            Guid run = Guid.Empty;
+            if (option != null && !Guid.TryParseExact(option.Substring(prefix.Length), "N", out run))
+                throw new ArgumentException("Invalid Week17 check run ID");
+            if (option == null) run = Guid.NewGuid();
+            return Path.GetFullPath(Path.Combine(Path.GetTempPath(), "PickDoll-Week17-" + run.ToString("N")));
+        }
         public static bool Requested => requested;
         public static string Root => root;
         public static string DiagnosticsDirectory => System.IO.Path.Combine(root, "diagnostics");
@@ -20,10 +30,14 @@ namespace PickDoll
         public static bool IsIsolatedPath(string path)
         {
             if (!requested || string.IsNullOrWhiteSpace(path)) return false;
-            string full = System.IO.Path.GetFullPath(path);
-            string temp = System.IO.Path.GetFullPath(System.IO.Path.GetTempPath());
-            return full.StartsWith(temp, StringComparison.OrdinalIgnoreCase) &&
-                full.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+            string full;
+            try { full = Path.GetFullPath(path); }
+            catch (ArgumentException) { return false; }
+            catch (NotSupportedException) { return false; }
+            catch (PathTooLongException) { return false; }
+            string boundary = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return string.Equals(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), root, StringComparison.OrdinalIgnoreCase) ||
+                full.StartsWith(boundary, StringComparison.OrdinalIgnoreCase);
         }
         public static void RequireIsolatedPath(string path, string kind)
         {
