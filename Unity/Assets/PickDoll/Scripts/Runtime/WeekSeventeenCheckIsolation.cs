@@ -24,6 +24,7 @@ namespace PickDoll
             return Path.GetFullPath(Path.Combine(Path.GetTempPath(), "PickDoll-Week17-" + run.ToString("N")));
         }
         public static bool Requested => requested;
+        public static string RunId => requested ? Path.GetFileName(root).Substring("PickDoll-Week17-".Length) : "";
         public static string Root => root;
         public static string DiagnosticsDirectory => System.IO.Path.Combine(root, "diagnostics");
         public static string PerformanceDirectory => System.IO.Path.Combine(root, "performance");

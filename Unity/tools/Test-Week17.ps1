@@ -11,6 +11,7 @@ $report=Join-Path $runRoot 'game-services-ui.txt'
 $screenshot=Join-Path $runRoot 'game-services-ui.png'
 $windowStyle=if($Visible){'Normal'}else{'Hidden'}
 $player=Start-Process -FilePath $game -WorkingDirectory $directory -WindowStyle $windowStyle -ArgumentList @('--pickdoll-week17-check',('--pickdoll-week17-run='+$runId),'-screen-fullscreen','0','-screen-width',$Width,'-screen-height',$Height,'-logFile',('"'+(Join-Path $checks 'game-services-player.log')+'"')) -PassThru
+$playerStartedUtc=$player.StartTime.ToUniversalTime()
 Write-Output ('Week17 run '+$runId+'; evidence: '+$runRoot+'; log: '+$checks)
 $deadline=[DateTime]::UtcNow.AddSeconds(75)
 while(-not $player.WaitForExit(1000)){
@@ -26,14 +27,14 @@ $player.Refresh()
 if(-not(Test-Path -LiteralPath $report)){throw "Missing Week17 UI report for run $runId"}
 if(-not(Test-Path -LiteralPath $screenshot)){throw "Missing Week17 UI screenshot for run $runId"}
 $reportBody=Get-Content -LiteralPath $report -Raw
-if($reportBody -notmatch "(?m)^RUN_ID $runId$"){throw "Report run ID mismatch for $runId"}
-if((Get-Item -LiteralPath $report).LastWriteTimeUtc -lt $player.StartTime.ToUniversalTime()){throw "Report predates player run $runId"}
+if($reportBody -notmatch "(?m)^RUN_ID $runId\r?$"){throw "Report run ID mismatch for $runId"}
+if((Get-Item -LiteralPath $report).LastWriteTimeUtc -lt $playerStartedUtc){throw "Report predates player run $runId"}
 Get-Content -LiteralPath $report
 if($player.ExitCode -ne 0 -or (Get-Content -LiteralPath $report -TotalCount 1) -ne 'PASS'){throw "Week17 UI check failed for run $runId"}
 Add-Type -AssemblyName System.Drawing
 $bitmap=[Drawing.Bitmap]::FromFile($screenshot)
 try {
-    if($bitmap.Width -ne $Width -or $bitmap.Height -ne $Height){throw "Screenshot dimensions mismatch for run $runId: $($bitmap.Width)x$($bitmap.Height)"}
+    if($bitmap.Width -ne $Width -or $bitmap.Height -ne $Height){throw "Screenshot dimensions mismatch for run ${runId}: $($bitmap.Width)x$($bitmap.Height)"}
     $samples=[Collections.Generic.HashSet[int]]::new()
     $nonBlack=0
     $stepX=[Math]::Max(1,[int]($bitmap.Width/80)); $stepY=[Math]::Max(1,[int]($bitmap.Height/80))
