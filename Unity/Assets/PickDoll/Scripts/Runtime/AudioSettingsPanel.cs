@@ -17,12 +17,16 @@ namespace PickDoll
         bool paused, focused = true;
         Text musicValue, effectsValue;
         const string Key = "PickDoll.audio.";
+        bool isolatedPreferences;
+        float memoryMusic = .35f, memoryEffects = .8f;
+        public static bool PreferencesAreIsolated => WeekSeventeenCheckIsolation.Requested;
 
         void Start()
         {
             feedback = GetComponent<AcquisitionFeedback>();
-            MusicVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(Key + "music", .35f));
-            EffectsVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(Key + "effects", .8f));
+            isolatedPreferences = WeekSeventeenCheckIsolation.Requested;
+            MusicVolume = Mathf.Clamp01(isolatedPreferences ? memoryMusic : PlayerPrefs.GetFloat(Key + "music", .35f));
+            EffectsVolume = Mathf.Clamp01(isolatedPreferences ? memoryEffects : PlayerPrefs.GetFloat(Key + "effects", .8f));
             source = gameObject.AddComponent<AudioSource>();
             source.playOnAwake = false; source.loop = true; source.spatialBlend = 0; source.clip = music;
             safe = GameObject.Find("Safe Area").GetComponent<RectTransform>();
@@ -63,7 +67,7 @@ namespace PickDoll
         }
         public void SetMusicVolume(float value) { MusicVolume = Mathf.Clamp01(value); Save(); }
         public void SetEffectsVolume(float value) { EffectsVolume = Mathf.Clamp01(value); Save(); }
-        void Save() { PlayerPrefs.SetFloat(Key + "music", MusicVolume); PlayerPrefs.SetFloat(Key + "effects", EffectsVolume); PlayerPrefs.Save(); Refresh(); }
+        void Save() { if (isolatedPreferences) { memoryMusic = MusicVolume; memoryEffects = EffectsVolume; } else { PlayerPrefs.SetFloat(Key + "music", MusicVolume); PlayerPrefs.SetFloat(Key + "effects", EffectsVolume); PlayerPrefs.Save(); } Refresh(); }
         void Refresh()
         {
             if (musicValue) musicValue.text = $"Music  {MusicVolume:P0}";

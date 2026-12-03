@@ -5,6 +5,8 @@ namespace PickDoll
     [DefaultExecutionOrder(275)]
     public sealed class GameServicesController : MonoBehaviour
     {
+        public static bool DiagnosticsPathIsIsolated => !WeekSeventeenCheckIsolation.Requested ||
+            WeekSeventeenCheckIsolation.IsIsolatedPath(LocalDiagnostics.DirectoryPath);
         public GameServicesConfiguration configuration;
         public GameServicesSession Session { get; private set; }
         PrizeReceiver receiver;

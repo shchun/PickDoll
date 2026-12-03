@@ -12,9 +12,11 @@ namespace PickDoll
         static readonly string Session = Guid.NewGuid().ToString("N").Substring(0, 8);
         static readonly object Gate = new object();
         static bool disabled;
-        public static string DirectoryPath => Path.Combine(Application.persistentDataPath, "diagnostics");
+        public static string DirectoryPath => WeekSeventeenCheckIsolation.Requested
+            ? WeekSeventeenCheckIsolation.DiagnosticsDirectory : Path.Combine(Application.persistentDataPath, "diagnostics");
         public static void Write(string kind, string details)
         {
+            WeekSeventeenCheckIsolation.RequireIsolatedPath(DirectoryPath, "diagnostics");
             if (disabled) return;
             try
             {
