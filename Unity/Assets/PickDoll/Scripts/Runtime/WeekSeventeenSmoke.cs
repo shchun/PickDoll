@@ -60,9 +60,12 @@ namespace PickDoll
             var rect = FindObjectsByType<RectTransform>(FindObjectsInactive.Include, FindObjectsSortMode.None).First(r => r.name == "Play Games panel");
             var corners = new Vector3[4]; rect.GetWorldCorners(corners);
             Verify(corners.All(c => c.x >= Screen.safeArea.xMin-1 && c.x <= Screen.safeArea.xMax+1 && c.y >= Screen.safeArea.yMin-1 && c.y <= Screen.safeArea.yMax+1), "play_games_panel_inside_safe_area");
+            yield return new WaitForEndOfFrame();
+            yield return new WaitForEndOfFrame();
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             ScreenCapture.CaptureScreenshot(Path.Combine(WeekSeventeenCheckIsolation.Root, "game-services-ui.png"));
-            yield return new WaitForSecondsRealtime(.3f);
+            yield return new WaitForEndOfFrame();
+            yield return new WaitForSecondsRealtime(.5f);
             panel.SetOpen(false); yield return null;
             Verify(!panel.IsOpen && machine.enabled && Time.timeScale > 0, "closing_panel_preserves_gameplay");
             machine.ResetPosition("week17_ui_check"); yield return null;
@@ -75,7 +78,7 @@ namespace PickDoll
         {
             if (finished) return; finished = true; Application.logMessageReceived -= Log;
             Directory.CreateDirectory(Path.GetDirectoryName(output));
-            File.WriteAllText(output, (success ? "PASS\n" : "FAIL\n") + string.Join("\n", results) + "\n");
+            File.WriteAllText(output, (success ? "PASS\n" : "FAIL\n") + "RUN_ID " + WeekSeventeenCheckIsolation.RunId + "\n" + string.Join("\n", results) + "\n");
             Debug.Log("PICKDOLL_WEEK17_GUEST_UI_" + (success ? "PASS" : "FAIL")); Application.Quit(success ? 0 : 1);
         }
         void OnDestroy() { Application.logMessageReceived -= Log; }
