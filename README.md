@@ -14,8 +14,8 @@ Unity로 만드는 Android 3D 인형뽑기 게임입니다. 물리 집게로 7�
 
 ## 개발
 
-Unity 6.5 (`6000.5.5f1`) 프로젝트는 `Unity/`, 현재 씬은 `Assets/PickDoll/Scenes/Week16.unity`입니다.
+Unity 6.5 (`6000.5.5f1`) 프로젝트는 `Unity/`, 개발 씬은 `Assets/PickDoll/Scenes/Week17.unity`입니다. Play Games 로그인·업적을 준비 중이며 실제 서비스 연동은 검증 대기입니다.
 
-[Unity 실행·빌드 안내](Unity/README.md) · [16주차 결과](https://shchun.github.io/PickDoll/android/reports/android-week-16-results.html)
+[Unity 실행·빌드 안내](Unity/README.md) · [17주차 진행](https://shchun.github.io/PickDoll/android/reports/android-week-17-results.html)
 
 초기 MuJoCo 프로토타입은 [pickdoll.py](pickdoll.py)와 [제작 기록](https://shchun.github.io/PickDoll/mujoco/reports/week-3-results.html)에 남겨두었습니다.

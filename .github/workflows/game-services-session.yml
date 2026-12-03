@@ -1,0 +1,27 @@
+name: Game services session checks
+
+on:
+  pull_request:
+    paths:
+      - 'Unity/Assets/PickDoll/Scripts/Runtime/GameServices*.cs'
+      - 'Unity/Assets/PickDoll/Scripts/Runtime/GooglePlayGamesBackend.cs'
+      - 'Unity/Assets/PickDoll/Scripts/Editor/WeekSeventeenServiceChecks.cs'
+      - 'Unity/tools/SessionChecks/**'
+      - 'Unity/tools/Test-Week17Session.ps1'
+      - '.github/workflows/game-services-session.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  session:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '8.0.x'
+      - name: Check session boundaries, failures, retry and callback isolation
+        run: dotnet run --project Unity/tools/SessionChecks/SessionChecks.csproj --configuration Release

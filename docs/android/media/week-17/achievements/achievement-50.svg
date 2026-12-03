@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<ellipse cx="256" cy="256" rx="224" ry="224" fill="#efd292" stroke="#302933" stroke-width="11"/>
+<ellipse cx="256" cy="256" rx="206" ry="206" fill="#efd292" stroke="#fff8ed" stroke-width="4"/>
+<ellipse cx="196.96" cy="169.96" rx="31.92" ry="75.6" fill="#302933" stroke="none" stroke-width="0"/>
+<ellipse cx="314.56" cy="169.96" rx="31.92" ry="75.6" fill="#302933" stroke="none" stroke-width="0"/>
+<ellipse cx="196.96" cy="159.16" rx="12.72" ry="45.6" fill="#d893a5" stroke="none" stroke-width="0"/>
+<ellipse cx="314.56" cy="159.16" rx="12.72" ry="45.6" fill="#d893a5" stroke="none" stroke-width="0"/>
+<ellipse cx="255.76" cy="284.92" rx="125.28" ry="103.68" fill="#302933" stroke="none" stroke-width="0"/>
+<ellipse cx="255.76" cy="284.92" rx="119.52" ry="97.92" fill="#fff8ed" stroke="none" stroke-width="0"/>
+<ellipse cx="200.8" cy="258.76" rx="32.4" ry="37.2" fill="#302933" stroke="none" stroke-width="0"/>
+<ellipse cx="310.72" cy="258.76" rx="32.4" ry="37.2" fill="#302933" stroke="none" stroke-width="0"/>
+<ellipse cx="197.44" cy="244.36" rx="8.4" ry="9.36" fill="#fff8ed" stroke="none" stroke-width="0"/>
+<ellipse cx="307.36" cy="244.36" rx="8.4" ry="9.36" fill="#fff8ed" stroke="none" stroke-width="0"/>
+<ellipse cx="190" cy="308.2" rx="24" ry="10.8" fill="#d893a5" stroke="none" stroke-width="0"/>
+<ellipse cx="321.52" cy="308.2" rx="24" ry="10.8" fill="#d893a5" stroke="none" stroke-width="0"/>
+<ellipse cx="255.76" cy="307.72" rx="10.08" ry="6.48" fill="#d893a5" stroke="none" stroke-width="0"/>
+<polyline points="256,312 256,323 249,331 241,326" fill="none" stroke="#302933" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="256,323 263,331 271,326" fill="none" stroke="#302933" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="205,406 210.137,417.929 223.07,419.129 213.312,427.701 216.168,440.371 205,433.74 193.832,440.371 196.688,427.701 186.93,419.129 199.863,417.929" fill="#fff8ed" stroke="#302933" stroke-width="2.5" stroke-linejoin="round"/>
+<polygon points="256,402 262.219,416.441 277.874,417.893 266.062,428.269 269.519,443.607 256,435.58 242.481,443.607 245.938,428.269 234.126,417.893 249.781,416.441" fill="#fff8ed" stroke="#302933" stroke-width="2.5" stroke-linejoin="round"/>
+<polygon points="307,406 312.137,417.929 325.07,419.129 315.312,427.701 318.168,440.371 307,433.74 295.832,440.371 298.688,427.701 288.93,419.129 301.863,417.929" fill="#fff8ed" stroke="#302933" stroke-width="2.5" stroke-linejoin="round"/>
+</svg>

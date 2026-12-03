@@ -1,6 +1,6 @@
 # PickDoll Android — Unity
 
-현재 작업 씬은 `Assets/PickDoll/Scenes/Week16.unity`입니다. Android 0.16.1 / code 22에 로컬 성능 진단·선택 실행하는 장시간 검사·콤보 단계별 획득 효과음을 추가했습니다. `tools/Run-Unity.ps1 -Week 16`와 `tools/Test-Week16.ps1`을 사용합니다. [16주차 결과·검증 상태](../docs/android/reports/android-week-16-results.html)를 참고하세요. 아래의 이전 주차 설명은 구현 이력입니다.
+현재 개발 씬은 `Assets/PickDoll/Scenes/Week17.unity`입니다. Android 0.17.0 / code 23은 SETTINGS → PLAY GAMES와 누적 10/20/50 업적 전송 기반을 추가합니다. 실제 로그인·서버 반영은 Console 설정 및 검증 대기이며 클라우드 복원은 아직 지원하지 않습니다. `tools/Run-Unity.ps1 -Week 17 -Task Validate|All`, `tools/Test-Week17Session.ps1`, Windows 빌드 후 `tools/Test-Week17.ps1`을 사용합니다. [17주차 진행·검증 상태](../docs/android/reports/android-week-17-results.html)를 참고하세요. 아래의 이전 주차 설명은 구현 이력입니다.
 
 16주차 미리보기(`-Task Preview`)는 DX12로 실행합니다. Intel Iris Xe에서 Android 타깃+DX11 에디터에 흰 점이 생기는 [Unity UUM-121981](https://issuetracker.unity.com/issues/6091/flickering-bright-white-dots-in-the-scene-when-the-android-platform-is-selected-and-dx11-graphics-api-is-used-with-irisr-xe-graphics-gpu) 대응입니다. 직접 에디터를 열 때도 `Unity.exe -projectPath <프로젝트 Unity 폴더> -force-d3d12`를 사용합니다. Windows 플레이어와 Android GLES3 설정은 그대로입니다.
 

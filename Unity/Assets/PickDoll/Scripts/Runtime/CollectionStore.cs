@@ -23,7 +23,7 @@ namespace PickDoll
             get {
                 if(WeekSixteenSoak.Requested)return System.IO.Path.Combine(Application.temporaryCachePath,testDirectory,"collection.json");
                 var args=Environment.GetCommandLineArgs();
-                if(args.Contains("--pickdoll-week11-test")||args.Contains("--pickdoll-week11-ui")||args.Contains("--pickdoll-week10-test")||args.Contains("--pickdoll-week10-ui")||args.Contains("--pickdoll-week07-test")||args.Contains("--pickdoll-week07-ui")||args.Contains("--pickdoll-week08-test")||args.Contains("--pickdoll-week08-ui")||args.Contains("--pickdoll-week09-test")||args.Contains("--pickdoll-week09-ui"))
+                if(args.Contains("--pickdoll-week17-check")||args.Contains("--pickdoll-week11-test")||args.Contains("--pickdoll-week11-ui")||args.Contains("--pickdoll-week10-test")||args.Contains("--pickdoll-week10-ui")||args.Contains("--pickdoll-week07-test")||args.Contains("--pickdoll-week07-ui")||args.Contains("--pickdoll-week08-test")||args.Contains("--pickdoll-week08-ui")||args.Contains("--pickdoll-week09-test")||args.Contains("--pickdoll-week09-ui"))
                     return System.IO.Path.Combine(System.IO.Path.GetTempPath(),testDirectory,"collection.json");
                 return System.IO.Path.Combine(Application.persistentDataPath,"collection-v1.json");
             }
