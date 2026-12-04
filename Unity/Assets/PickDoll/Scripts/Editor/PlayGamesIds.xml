@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- User-provided Google Play Games resources, 2026-12-03. -->
+<resources>
+  <string name="app_id" translatable="false">363534134272</string>
+  <string name="package_name" translatable="false">com.precipi.pickdoll</string>
+  <!-- achievement 첫 수집가 / cumulative 10 -->
+  <string name="achievement" translatable="false">CgkIgNjKosoKEAIQAQ</string>
+  <!-- achievement 꾸준한 수집가 / cumulative 20 -->
+  <string name="achievement_2" translatable="false">CgkIgNjKosoKEAIQAg</string>
+  <!-- achievement 인형 수집가 / cumulative 50 -->
+  <string name="achievement_3" translatable="false">CgkIgNjKosoKEAIQAw</string>
+</resources>

@@ -41,8 +41,12 @@ namespace PickDoll
         private float acquisitionSoundDuration;
         private bool paused;
         private string key="PickDoll.feedback";
+        private bool isolatedPreferences;
+        public static bool PreferencesAreIsolated => WeekSeventeenCheckIsolation.Requested;
+        bool preferenceSound=true, preferenceHaptics=true;
         private Font font;
         private void Awake() {
+            isolatedPreferences=WeekSeventeenCheckIsolation.Requested;
             foreach(var arg in Environment.GetCommandLineArgs())if(arg.StartsWith("--pickdoll-week09-")||arg.StartsWith("--pickdoll-week10-")||arg.StartsWith("--pickdoll-week11-"))key+=".test."+Guid.NewGuid().ToString("N");
             LoadPreferences();font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             var safe=GameObject.Find("Safe Area").transform;safeArea=(RectTransform)safe;gameView=FindAnyObjectByType<OrbitView>();arcade=GetComponent<ArcadeSound>();
@@ -67,9 +71,9 @@ namespace PickDoll
         }
         private void OnEnable(){receiver.Acquired+=Receive;}
         private void OnDisable(){receiver.Acquired-=Receive;ResetVisuals();}
-        public void LoadPreferences(){SoundEnabled=PlayerPrefs.GetInt(key+".sound",1)!=0;HapticsEnabled=PlayerPrefs.GetInt(key+".haptics",1)!=0;RefreshLabels();}
-        public void SetSound(bool enabled){SoundEnabled=enabled;PlayerPrefs.SetInt(key+".sound",enabled?1:0);PlayerPrefs.Save();if(!enabled&&speaker)speaker.Stop();if(arcade)arcade.SetMuted(!enabled);RefreshLabels();}
-        public void SetHaptics(bool enabled){HapticsEnabled=enabled;PlayerPrefs.SetInt(key+".haptics",enabled?1:0);PlayerPrefs.Save();RefreshLabels();}
+        public void LoadPreferences(){SoundEnabled=isolatedPreferences?preferenceSound:PlayerPrefs.GetInt(key+".sound",1)!=0;HapticsEnabled=isolatedPreferences?preferenceHaptics:PlayerPrefs.GetInt(key+".haptics",1)!=0;RefreshLabels();}
+        public void SetSound(bool enabled){SoundEnabled=enabled;if(isolatedPreferences)preferenceSound=enabled;else{PlayerPrefs.SetInt(key+".sound",enabled?1:0);PlayerPrefs.Save();}if(!enabled&&speaker)speaker.Stop();if(arcade)arcade.SetMuted(!enabled);RefreshLabels();}
+        public void SetHaptics(bool enabled){HapticsEnabled=enabled;if(isolatedPreferences)preferenceHaptics=enabled;else{PlayerPrefs.SetInt(key+".haptics",enabled?1:0);PlayerPrefs.Save();}RefreshLabels();}
         private void RefreshLabels(){if(soundLabel)soundLabel.text=SoundEnabled?"SOUND ON":"SOUND OFF";if(hapticsLabel)hapticsLabel.text=HapticsEnabled?"HAPTIC ON":"HAPTIC OFF";}
         public void Receive(PrizeIdentity prize){if(!prize.Delivered||!seen.Add(prize.Ticket))return;AcceptedCount++;names.Enqueue(prize.displayName);species.Enqueue(prize.SpeciesId);comboCounts.Enqueue(combo?combo.Register(prize):1);}
         private void Update(){

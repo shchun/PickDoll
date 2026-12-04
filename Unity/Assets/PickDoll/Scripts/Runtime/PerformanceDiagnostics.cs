@@ -21,10 +21,12 @@ namespace PickDoll
         ClawCycle cycle;
         double nextFlush, warmup;
         bool paused, focused = true, disabled, started;
-        public string OutputDirectory => Path.Combine(Application.persistentDataPath, "performance");
+        public string OutputDirectory => WeekSeventeenCheckIsolation.Requested
+            ? WeekSeventeenCheckIsolation.PerformanceDirectory : Path.Combine(Application.persistentDataPath, "performance");
         public string CsvPath => Path.Combine(OutputDirectory, "current.csv");
         void Start()
         {
+            WeekSeventeenCheckIsolation.RequireIsolatedPath(OutputDirectory, "performance diagnostics");
             cycle = GetComponent<ClawCycle>(); warmup = Time.realtimeSinceStartupAsDouble + 10; nextFlush = warmup + 10;
             Measurements.version = Application.version; Measurements.platform = Application.platform.ToString();
             Measurements.device = SystemInfo.deviceModel;

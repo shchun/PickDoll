@@ -1,0 +1,21 @@
+PASS
+PASS services_component_ready
+PASS isolated_test_collection
+PASS empty_configuration_never_claims_online_success
+PASS seed_test_receipt_0
+PASS seed_test_receipt_1
+PASS seed_test_receipt_2
+PASS seed_test_receipt_3
+PASS seed_test_receipt_4
+PASS seed_test_receipt_5
+PASS seed_test_receipt_6
+PASS seed_test_receipt_7
+PASS seed_test_receipt_8
+PASS play_games_entry_visible_in_settings
+PASS unconfigured_or_unsupported_panel_keeps_guest_path
+PASS guest_collection_can_reach_ten
+PASS local_milestone_is_ready_not_falsely_sent
+PASS unavailable_signin_preserves_collection
+PASS play_games_panel_inside_safe_area
+PASS closing_panel_preserves_gameplay
+PASS new_round_retains_guest_receipts

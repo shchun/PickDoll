@@ -18,3 +18,5 @@ __pycache__/
 /Unity/*.keystore
 /Unity/*.jks
 /Unity/*.user
+/Unity/tools/SessionChecks/bin/
+/Unity/tools/SessionChecks/obj/

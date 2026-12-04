@@ -8,6 +8,7 @@ namespace PickDoll
     public sealed class AudioSettingsPanel : MonoBehaviour
     {
         public AudioClip music;
+        public bool includeGameServices;
         public float MusicVolume { get; private set; }
         public float EffectsVolume { get; private set; }
         AudioSource source;
@@ -16,12 +17,16 @@ namespace PickDoll
         bool paused, focused = true;
         Text musicValue, effectsValue;
         const string Key = "PickDoll.audio.";
+        bool isolatedPreferences;
+        float memoryMusic = .35f, memoryEffects = .8f;
+        public static bool PreferencesAreIsolated => WeekSeventeenCheckIsolation.Requested;
 
         void Start()
         {
             feedback = GetComponent<AcquisitionFeedback>();
-            MusicVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(Key + "music", .35f));
-            EffectsVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(Key + "effects", .8f));
+            isolatedPreferences = WeekSeventeenCheckIsolation.Requested;
+            MusicVolume = Mathf.Clamp01(isolatedPreferences ? memoryMusic : PlayerPrefs.GetFloat(Key + "music", .35f));
+            EffectsVolume = Mathf.Clamp01(isolatedPreferences ? memoryEffects : PlayerPrefs.GetFloat(Key + "effects", .8f));
             source = gameObject.AddComponent<AudioSource>();
             source.playOnAwake = false; source.loop = true; source.spatialBlend = 0; source.clip = music;
             safe = GameObject.Find("Safe Area").GetComponent<RectTransform>();
@@ -33,20 +38,27 @@ namespace PickDoll
             blocker.anchorMin = Vector2.zero; blocker.anchorMax = Vector2.one; blocker.offsetMin = blocker.offsetMax = Vector2.zero;
             blocker.GetComponent<SoftPanel>().color = new Color(0, 0, 0, .5f);
             Button(blocker, "", () => SetOpen(false));
-            panel = Box("Audio settings panel", safe, new Vector2(.5f, .5f), Vector2.zero, new Vector2(620, 380));
-            Label(panel, "SOUND & VIBRATION", new Vector2(0, 140), new Vector2(550, 44), 28);
-            musicValue = VolumeRow("Music", 62, MusicVolume, SetMusicVolume);
-            effectsValue = VolumeRow("Effects", -10, EffectsVolume, SetEffectsVolume);
-            var sound = Box("Master sound", panel, new Vector2(.5f, .5f), new Vector2(-140, -85), new Vector2(250, 48));
+            float offset = includeGameServices ? 32 : 0;
+            panel = Box("Audio settings panel", safe, new Vector2(.5f, .5f), Vector2.zero, new Vector2(620, PanelHeight));
+            Label(panel, includeGameServices ? "SETTINGS" : "SOUND & VIBRATION", new Vector2(0, 140 + offset), new Vector2(550, 44), 28);
+            musicValue = VolumeRow("Music", 62 + offset, MusicVolume, SetMusicVolume);
+            effectsValue = VolumeRow("Effects", -10 + offset, EffectsVolume, SetEffectsVolume);
+            var sound = Box("Master sound", panel, new Vector2(.5f, .5f), new Vector2(-140, -85 + offset), new Vector2(250, 48));
             var soundText = Button(sound, "", () => feedback.SetSound(!feedback.SoundEnabled));
-            var haptic = Box("Vibration", panel, new Vector2(.5f, .5f), new Vector2(140, -85), new Vector2(250, 48));
+            var haptic = Box("Vibration", panel, new Vector2(.5f, .5f), new Vector2(140, -85 + offset), new Vector2(250, 48));
             var hapticText = Button(haptic, "", () => feedback.SetHaptics(!feedback.HapticsEnabled));
             soundLabel = soundText; hapticLabel = hapticText;
-            var close = Box("Close settings", panel, new Vector2(.5f, .5f), new Vector2(0, -145), new Vector2(250, 48));
+            if (includeGameServices)
+            {
+                var games = Box("Play Games settings", panel, new Vector2(.5f, .5f), new Vector2(0, -119), new Vector2(360, 46));
+                Button(games, "PLAY GAMES", () => { SetOpen(false); GetComponent<GameServicesPanel>()?.SetOpen(true); });
+            }
+            var close = Box("Close settings", panel, new Vector2(.5f, .5f), new Vector2(0, includeGameServices ? -189 : -145), new Vector2(250, 48));
             Button(close, "DONE", () => SetOpen(false));
             SetOpen(false); Refresh();
         }
         Text soundLabel, hapticLabel;
+        float PanelHeight => includeGameServices ? 464 : 380;
         void SetOpen(bool open)
         {
             panel.gameObject.SetActive(open);
@@ -55,7 +67,7 @@ namespace PickDoll
         }
         public void SetMusicVolume(float value) { MusicVolume = Mathf.Clamp01(value); Save(); }
         public void SetEffectsVolume(float value) { EffectsVolume = Mathf.Clamp01(value); Save(); }
-        void Save() { PlayerPrefs.SetFloat(Key + "music", MusicVolume); PlayerPrefs.SetFloat(Key + "effects", EffectsVolume); PlayerPrefs.Save(); Refresh(); }
+        void Save() { if (isolatedPreferences) { memoryMusic = MusicVolume; memoryEffects = EffectsVolume; } else { PlayerPrefs.SetFloat(Key + "music", MusicVolume); PlayerPrefs.SetFloat(Key + "effects", EffectsVolume); PlayerPrefs.Save(); } Refresh(); }
         void Refresh()
         {
             if (musicValue) musicValue.text = $"Music  {MusicVolume:P0}";
@@ -66,8 +78,8 @@ namespace PickDoll
         void Update()
         {
             if (!source) return;
-            panel.sizeDelta = new Vector2(Mathf.Min(620, safe.rect.width - 32), 380);
-            panel.localScale = Vector3.one * Mathf.Min(1, (safe.rect.height - 24) / 380);
+            panel.sizeDelta = new Vector2(Mathf.Min(620, safe.rect.width - 32), PanelHeight);
+            panel.localScale = Vector3.one * Mathf.Min(1, (safe.rect.height - 24) / PanelHeight);
             bool audible = !paused && focused && feedback.SoundEnabled && MusicVolume > 0;
             source.volume = MusicVolume * .32f;
             if (audible && !source.isPlaying) { source.UnPause(); if (!source.isPlaying) source.Play(); }

@@ -1,6 +1,15 @@
 # Google Play Games 연동 준비 메모
 
-2026년 12월 2일 검토 기준으로 아직 서비스는 연결되어 있지 않다. 현재 앱은 로컬 게스트 저장만 구현한다. 최신 일정은 [전체 계획](../plans/android-project-plan.html#schedule)을 따른다.
+2026년 12월 3일 기준 공식 SDK와 게스트 유지·누적 업적 전송 기반을 구현 중이다. 실제 Google 인증·서버 반영은 아직 검증하지 않았다. 최신 일정은 [전체 계획](../plans/android-project-plan.html#schedule)을 따른다. Console 사용자 작업 안내는 운영 저장소 `C:/projects/PickDollDirector/play-console-setup.html`을 기준으로 한다.
+
+## 17주차 개발 구성
+
+- 공식 Unity SDK v2.3.0을 고정했다. 재현용 설치 도구는 `Unity/tools/Install-PlayGamesSdk17.py`, 원본·해시·내부 버전 차이는 `Unity/Assets/GooglePlayGames/SDK-PROVENANCE.md`에 기록한다.
+- 사용자 제공 공개 XML을 `Unity/tools/Import-PlayGamesResources17.py <XML 경로>`로 가져온다. `app_id=363534134272`, 패키지 `com.precipi.pickdoll`, `achievement`→10, `achievement_2`→20, `achievement_3`→50으로 연결했다. 원본은 Editor의 `PlayGamesIds.xml`, 생성 상수는 Runtime의 `PlayGamesIds.cs`, 런타임 설정은 `Resources/GameServicesConfiguration.asset`에 있다.
+- Android 씬 생성 시 공식 `GPGSAndroidSetupUI.PerformSetup`으로 SDK 설정과 매니페스트를 생성하고 앱 ID·패키지·업적 매핑 불일치면 빌드를 중단한다. 서버 토큰을 요청하지 않으므로 웹 클라이언트 ID나 비밀 키를 추가하지 않는다. 공개 ID 입력은 인증 성공의 증거가 아니다.
+- 빈 설정 빌드는 게스트 플레이 검증용이다. 실제 인증·취소·오프라인 복구·기존 누적 업적 서버 반영은 올바른 인증서와 테스터 설정 후 별도로 검증한다.
+- 업적 아이콘은 `docs/android/media/week-17/achievements/`에 있다. 공개·등록 작업은 이 구현에 포함되지 않는다.
+- 현재 세 업적은 합의된 개발 범위다. Google 품질 체크리스트의 최소 10개 공개 업적·1시간 내 4개 기준 충족 여부는 출시 전 범위 결정 사항이며, 세 업적 구현만으로 출시 품질을 충족했다고 표시하지 않는다.
 
 ## 구현 일정과 선행 조건
 
@@ -19,11 +28,11 @@
 
 | 항목 | 현재 상태 / 다음 작업 |
 | --- | --- |
-| Play Console 앱 | 미생성. 기존 개발자 계정으로 접근하고 실제 프로덕션 액세스·테스트 의무를 확인 |
+| Play Console 앱 | 사용자 생성·OAuth/테스터 설정 완료 보고. 프로덕션 권한·정책 및 실제 인증은 별도 검증 필요 |
 | 표시 이름 | 현재 `PickDoll`. 앱 생성 전 최종 이름 확인 |
 | 패키지명 | 현재 설치·저장 호환성을 위해 `com.precipi.pickdoll` 유지 권장. 변경이 필요하면 기존 데이터 이전부터 계획 |
 | 배포 언어·대상 연령·국가·판매 방식 | 아직 최종 확정 전. 앱 생성·공개 설정 시 결정하며 임의로 아동용/가격을 지정하지 않음 |
-| Play Games 리소스 | 앱 연결, 플랫폼 인증 설정, 테스트 계정, 10/20/50 업적 ID·아이콘 등록 필요 |
+| Play Games 리소스 | 사용자 XML의 앱/업적 ID 연결. OAuth/테스터는 사용자 완료 보고이며 실제 서비스 반영 미검증 |
 | 인증서 | 디버그·업로드·Play App Signing 인증서를 구분. 비밀 키는 저장소에 넣지 않음 |
 | 검증 계정·기기 | 로그인·취소/실패, 오프라인, 두 기기 복원·역순 병합 시나리오 준비 |
 
