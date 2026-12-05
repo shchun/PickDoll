@@ -494,9 +494,12 @@ namespace PickDoll.Checks
             Require(WeekSeventeenCheckIsolation.IsPathWithinBase(WeekSeventeenCheckIsolation.Root, WeekSeventeenCheckIsolation.RootBase) &&
                 WeekSeventeenCheckIsolation.IsPathWithinBase(Path.Combine(WeekSeventeenCheckIsolation.Root, "diagnostics"), WeekSeventeenCheckIsolation.RootBase),
                 "selected root or its diagnostics child escaped the selected base");
-            Require(!WeekSeventeenCheckIsolation.IsPathWithinBase(WeekSeventeenCheckIsolation.Root + "-outside", WeekSeventeenCheckIsolation.RootBase) &&
-                !WeekSeventeenCheckIsolation.IsPathWithinBase(Path.Combine(WeekSeventeenCheckIsolation.Root, "..", "escape"), WeekSeventeenCheckIsolation.Root),
-                "lookalike-prefix or parent traversal passed the selected-base boundary check");
+            Require(!WeekSeventeenCheckIsolation.IsIsolatedPath(WeekSeventeenCheckIsolation.Root + "-outside") &&
+                !WeekSeventeenCheckIsolation.IsIsolatedPath(Path.Combine(WeekSeventeenCheckIsolation.Root, "..", "sibling")),
+                "lookalike sibling or parent traversal escaped the isolated run root");
+            Require(!WeekSeventeenCheckIsolation.IsPathWithinBase(WeekSeventeenCheckIsolation.RootBase + "-outside", WeekSeventeenCheckIsolation.RootBase) &&
+                !WeekSeventeenCheckIsolation.IsPathWithinBase(Path.Combine(WeekSeventeenCheckIsolation.RootBase, "..", "escape"), WeekSeventeenCheckIsolation.RootBase),
+                "lookalike sibling or parent traversal escaped the selected base boundary");
             Require(WeekSeventeenCheckIsolation.IsIsolatedPath(CollectionStore.DefaultPath), "default collection path escaped the run root");
             bool rejected = false;
             try { new CollectionStore(Path.Combine(Path.GetTempPath(), "PickDoll-Week18-Escape-" + Guid.NewGuid().ToString("N"), "collection-v2.json")); }
