@@ -16,6 +16,7 @@ namespace PickDoll
             ? WeekSeventeenCheckIsolation.DiagnosticsDirectory : Path.Combine(Application.persistentDataPath, "diagnostics");
         public static void Write(string kind, string details)
         {
+            if (WeekSeventeenCheckIsolation.SuppressSceneStartup) return;
             WeekSeventeenCheckIsolation.RequireIsolatedPath(DirectoryPath, "diagnostics");
             if (disabled) return;
             try

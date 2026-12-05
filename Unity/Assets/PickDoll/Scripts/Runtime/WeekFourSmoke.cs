@@ -15,7 +15,7 @@ namespace PickDoll
         private StringBuilder report=new StringBuilder();
         private bool passed=true;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void Activate(){if(!Environment.GetCommandLineArgs().Contains("--pickdoll-week04-test"))return;Application.runInBackground=true;new GameObject("Week04 Runtime Checks").AddComponent<WeekFourSmoke>();}
+        private static void Activate(){if(WeekSeventeenCheckIsolation.SuppressSceneStartup||!Environment.GetCommandLineArgs().Contains("--pickdoll-week04-test"))return;Application.runInBackground=true;new GameObject("Week04 Runtime Checks").AddComponent<WeekFourSmoke>();}
         private IEnumerator Drive(Vector2 direction,float seconds,bool fine=false)
         {
             if(cycle.machine.Fine!=fine)cycle.machine.ToggleFine();

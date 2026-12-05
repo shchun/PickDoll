@@ -26,6 +26,7 @@ namespace PickDoll
         public string CsvPath => Path.Combine(OutputDirectory, "current.csv");
         void Start()
         {
+            if (WeekSeventeenCheckIsolation.SuppressSceneStartup) return;
             WeekSeventeenCheckIsolation.RequireIsolatedPath(OutputDirectory, "performance diagnostics");
             cycle = GetComponent<ClawCycle>(); warmup = Time.realtimeSinceStartupAsDouble + 10; nextFlush = warmup + 10;
             Measurements.version = Application.version; Measurements.platform = Application.platform.ToString();

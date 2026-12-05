@@ -401,6 +401,23 @@ namespace PickDoll.Checks
             Require(!WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "read|../collection-v2.json" }, true, out _, out _, out _), "non-dedicated slot path was accepted");
             Require(!WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "read|" + slot, arg + "read|" + slot }, true, out _, out _, out _), "duplicate probe flags were accepted");
             Require(!WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "read|" + slot }, false, out _, out _, out _), "non-debug probe execution was accepted");
+            Require(WeekEighteenSavedGamesProbe.TryParsePayload("observe|" + slot, true, out op, out parsedSlot) && op == "observe" && parsedSlot == slot,
+                "valid direct observer payload was rejected");
+            Require(!WeekEighteenSavedGamesProbe.TryParsePayload("observe|" + slot, false, out _, out _), "observer operation was accepted on the service command-line path");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(false, false, false, null, true, out _, out _) == WeekEighteenSavedGamesProbe.DirectIntentDecision.None,
+                "ordinary Android launch was treated as a probe request");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(false, false, true, "observe|" + slot, true, out _, out _) == WeekEighteenSavedGamesProbe.DirectIntentDecision.Reject,
+                "payload without an explicit marker was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, false, true, "observe|" + slot, true, out _, out _) == WeekEighteenSavedGamesProbe.DirectIntentDecision.Reject,
+                "false request marker was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, false, null, true, out _, out _) == WeekEighteenSavedGamesProbe.DirectIntentDecision.Reject,
+                "marker without payload was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot + "|extra", true, out _, out _) == WeekEighteenSavedGamesProbe.DirectIntentDecision.Reject,
+                "duplicate or unknown payload fields were accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "read|" + slot, true, out _, out _) == WeekEighteenSavedGamesProbe.DirectIntentDecision.Reject,
+                "direct Intent service operation bypassed the observer-only grant");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot, false, out _, out _) == WeekEighteenSavedGamesProbe.DirectIntentDecision.None,
+                "non-Development build behavior was changed by the observer marker");
         }
 
         static void WeekEighteenPathIsolation()

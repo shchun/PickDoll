@@ -46,6 +46,7 @@ namespace PickDoll
         bool preferenceSound=true, preferenceHaptics=true;
         private Font font;
         private void Awake() {
+            if (WeekSeventeenCheckIsolation.SuppressSceneStartup) return;
             isolatedPreferences=WeekSeventeenCheckIsolation.Requested;
             foreach(var arg in Environment.GetCommandLineArgs())if(arg.StartsWith("--pickdoll-week09-")||arg.StartsWith("--pickdoll-week10-")||arg.StartsWith("--pickdoll-week11-"))key+=".test."+Guid.NewGuid().ToString("N");
             LoadPreferences();font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");

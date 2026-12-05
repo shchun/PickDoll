@@ -12,6 +12,7 @@ namespace PickDoll
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Activate()
         {
+            if(WeekSeventeenCheckIsolation.SuppressSceneStartup)return;
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"--pickdoll-week02-test")<0)return;
             Application.runInBackground=true;
             new GameObject("Week02 Physical Pickup Test").AddComponent<WeekTwoSmoke>();

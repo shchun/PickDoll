@@ -11,14 +11,126 @@ namespace PickDoll
     // a fresh slot; normal automatic account sync never invokes this entry point.
     public static class WeekEighteenSavedGamesProbe
     {
+        public enum DirectIntentDecision { None, Observe, Reject }
         const string ArgumentPrefix = "--pickdoll-week18-savedgames-probe=";
         const string SlotPrefix = "pickdoll_week18_test_";
         static readonly string[] args = Environment.GetCommandLineArgs();
-        static readonly bool requested = args.Any(a => a.StartsWith(ArgumentPrefix, StringComparison.Ordinal));
-        public static bool Requested => requested;
+        public const string IntentMarkerExtra = "pickdoll.week18.probe.request";
+        public const string IntentPayloadExtra = "pickdoll.week18.probe.data";
+        static readonly bool commandLineRequested = args.Any(a => a.StartsWith(ArgumentPrefix, StringComparison.Ordinal));
+        static bool intentInitialized;
+        static bool intentMarkerPresent;
+        static bool intentMarkerValue;
+        static bool intentPayloadPresent;
+        static bool intentInputObserved;
+        static bool intentInspectionFailed;
+        static bool intentRequestAccepted;
+        static bool suppressSceneStartup;
+        static string intentOperation = "", intentSlot = "";
+        public static bool Requested => commandLineRequested || suppressSceneStartup;
+        public static bool SuppressSceneStartup => suppressSceneStartup;
+        public static bool DirectIntentRequest => suppressSceneStartup;
         public static string ProbeDirectory => Path.Combine(WeekSeventeenCheckIsolation.Root, "savedgames-probe");
 
-        public static bool TryGetRequest(out string operation, out string slot, out string nonce) => Parse(out operation, out slot, out nonce);
+        public static bool TryGetRequest(out string operation, out string slot, out string nonce)
+        {
+            if (intentRequestAccepted)
+            {
+                operation = intentOperation; slot = intentSlot; nonce = "";
+                return true;
+            }
+            return Parse(out operation, out slot, out nonce);
+        }
+
+        // Called by WeekSeventeenCheckIsolation's BeforeSceneLoad hook, before any
+        // scene Awake/Start can touch preferences, collection data, diagnostics, or auth.
+        public static void InitializeDirectIntentRequest()
+        {
+            if (intentInitialized) return;
+            intentInitialized = true;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (!Debug.isDebugBuild) return;
+            try
+            {
+                using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var intent = activity.Call<AndroidJavaObject>("getIntent"))
+                {
+                    bool hasMarker = intent.Call<bool>("hasExtra", IntentMarkerExtra);
+                    bool hasPayload = intent.Call<bool>("hasExtra", IntentPayloadExtra);
+                    intentMarkerPresent = hasMarker;
+                    intentPayloadPresent = hasPayload;
+                    intentInputObserved = hasMarker || hasPayload;
+                    bool marker = hasMarker && intent.Call<bool>("getBooleanExtra", IntentMarkerExtra, false);
+                    intentMarkerValue = marker;
+                    string payload = hasPayload ? intent.Call<string>("getStringExtra", IntentPayloadExtra) : null;
+                    var decision = ResolveDirectIntentRequest(hasMarker, marker, hasPayload, payload, true, out intentOperation, out intentSlot);
+                    suppressSceneStartup = decision != DirectIntentDecision.None;
+                    intentRequestAccepted = decision == DirectIntentDecision.Observe;
+                }
+            }
+            catch
+            {
+                // If a Development Android launch cannot be inspected safely, fail closed.
+                intentInspectionFailed = true;
+                suppressSceneStartup = true;
+            }
+#endif
+        }
+
+        public static DirectIntentDecision ResolveDirectIntentRequest(bool hasMarker, bool markerValue,
+            bool hasPayload, string payload, bool developmentBuild, out string operation, out string slot)
+        {
+            operation = slot = "";
+            if (!developmentBuild) return DirectIntentDecision.None;
+            if (!hasMarker && !hasPayload) return DirectIntentDecision.None;
+            if (!hasMarker || !markerValue || !hasPayload || !TryParsePayload(payload, true, out operation, out slot) || operation != "observe")
+                return DirectIntentDecision.Reject;
+            return DirectIntentDecision.Observe;
+        }
+
+        public static bool ProcessDirectIntentObserver()
+        {
+            if (!intentMarkerPresent) return false;
+            bool success = false;
+            try
+            {
+                string root = Path.GetFullPath(WeekSeventeenCheckIsolation.Root);
+                string temp = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (!root.StartsWith(temp, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Isolation root escaped temporary storage.");
+                Directory.CreateDirectory(root);
+                string markerPath = Path.Combine(root, "week18-probe-observer-" + Guid.NewGuid().ToString("N") + ".txt");
+                using (var stream = new FileStream(markerPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
+                {
+                    success = intentRequestAccepted;
+                    writer.WriteLine("status=" + (success ? "observed" : "rejected"));
+                    writer.WriteLine("request_received=" + (intentInputObserved ? "true" : "false"));
+                    writer.WriteLine("request_marker_present=" + (intentMarkerPresent ? "true" : "false"));
+                    writer.WriteLine("request_marker_value=" + (intentMarkerValue ? "true" : "false"));
+                    writer.WriteLine("request_payload_present=" + (intentPayloadPresent ? "true" : "false"));
+                    writer.WriteLine("intent_inspection_succeeded=" + (!intentInspectionFailed ? "true" : "false"));
+                    writer.WriteLine("request_accepted=" + (intentRequestAccepted ? "true" : "false"));
+                    if (intentRequestAccepted)
+                    {
+                        writer.WriteLine("operation=" + intentOperation);
+                        writer.WriteLine("slot=" + intentSlot);
+                    }
+                    writer.WriteLine("isolated_root_created=true");
+                    writer.WriteLine("isolated_write_succeeded=true");
+                    writer.WriteLine("auth_started=false");
+                    writer.WriteLine("sdk_called=false");
+                }
+                Debug.Log("PICKDOLL_WEEK18_PROBE_OBSERVER_REPORT " + markerPath);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("PICKDOLL_WEEK18_PROBE_OBSERVER_FAILED " + e.GetType().Name);
+                success = false;
+            }
+            suppressSceneStartup = true;
+            return success;
+        }
 
         static bool Parse(out string operation, out string slot, out string nonce)
         {
@@ -32,8 +144,16 @@ namespace PickDoll
             var matches = commandLine.Where(a => a != null && a.StartsWith(ArgumentPrefix, StringComparison.Ordinal)).ToArray();
             if (matches.Length != 1) return false;
             var arg = matches[0];
-            var parts = arg.Substring(ArgumentPrefix.Length).Split('|');
-            if (parts.Length != 2 || (parts[0] != "write" && parts[0] != "read")) return false;
+            if (!TryParsePayload(arg.Substring(ArgumentPrefix.Length), false, out operation, out slot)) return false;
+            return true;
+        }
+
+        public static bool TryParsePayload(string payload, bool allowObserver, out string operation, out string slot)
+        {
+            operation = slot = "";
+            if (string.IsNullOrEmpty(payload)) return false;
+            var parts = payload.Split('|');
+            if (parts.Length != 2 || (parts[0] != "write" && parts[0] != "read" && !(allowObserver && parts[0] == "observe"))) return false;
             if (!parts[1].StartsWith(SlotPrefix, StringComparison.Ordinal) || !Guid.TryParseExact(parts[1].Substring(SlotPrefix.Length), "N", out _)) return false;
             operation = parts[0]; slot = parts[1];
             return true;
@@ -41,7 +161,7 @@ namespace PickDoll
 
         static string EnsureProbeDirectory()
         {
-            if (!WeekEighteenSavedGamesProbe.Requested || !WeekSeventeenCheckIsolation.Requested)
+            if (!WeekEighteenSavedGamesProbe.Requested || !WeekSeventeenCheckIsolation.Requested || WeekEighteenSavedGamesProbe.SuppressSceneStartup)
                 throw new InvalidOperationException("Saved Games probe output is only available in an isolated opt-in run.");
             Directory.CreateDirectory(ProbeDirectory);
             WeekSeventeenCheckIsolation.RequireIsolatedPath(ProbeDirectory, "Saved Games probe output");

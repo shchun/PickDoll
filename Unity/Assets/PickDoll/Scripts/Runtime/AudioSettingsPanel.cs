@@ -23,6 +23,7 @@ namespace PickDoll
 
         void Start()
         {
+            if (WeekSeventeenCheckIsolation.SuppressSceneStartup) return;
             feedback = GetComponent<AcquisitionFeedback>();
             isolatedPreferences = WeekSeventeenCheckIsolation.Requested;
             MusicVolume = Mathf.Clamp01(isolatedPreferences ? memoryMusic : PlayerPrefs.GetFloat(Key + "music", .35f));

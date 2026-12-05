@@ -19,6 +19,7 @@ namespace PickDoll
 
         void Start()
         {
+            if (WeekSeventeenCheckIsolation.SuppressSceneStartup) return;
             if (!services) services = GetComponent<GameServicesController>();
             safe = GameObject.Find("Safe Area").GetComponent<RectTransform>();
             backdrop = Box("Play Games backdrop", safe, Vector2.zero, Vector2.zero);

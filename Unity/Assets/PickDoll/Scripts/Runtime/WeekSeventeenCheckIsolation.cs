@@ -12,9 +12,24 @@ namespace PickDoll
     {
         static readonly string[] args = Environment.GetCommandLineArgs();
         public const string Argument = "--pickdoll-week17-check";
-        static readonly bool requested = args.Contains(Argument) || WeekEighteenSavedGamesProbe.Requested;
-        static readonly bool probeRequested = args.Any(a => a.StartsWith("--pickdoll-week18-savedgames-probe=", StringComparison.Ordinal));
-        static readonly string root = CreateRoot();
+        static bool requested, probeRequested;
+        static string root;
+        static WeekSeventeenCheckIsolation()
+        {
+            WeekEighteenSavedGamesProbe.InitializeDirectIntentRequest();
+            requested = args.Contains(Argument) || WeekEighteenSavedGamesProbe.Requested;
+            probeRequested = WeekEighteenSavedGamesProbe.Requested;
+            root = CreateRoot();
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void InitializeBeforeSceneAwake()
+        {
+            bool hasDirectRequest = WeekEighteenSavedGamesProbe.DirectIntentRequest;
+            if (!hasDirectRequest) return;
+            WeekEighteenSavedGamesProbe.ProcessDirectIntentObserver();
+            Application.Quit();
+        }
         static string CreateRoot()
         {
             const string prefix = "--pickdoll-week17-run=";
@@ -26,6 +41,7 @@ namespace PickDoll
             return Path.GetFullPath(Path.Combine(Path.GetTempPath(), "PickDoll-Week17-" + run.ToString("N")));
         }
         public static bool Requested => requested;
+        public static bool SuppressSceneStartup => WeekEighteenSavedGamesProbe.SuppressSceneStartup;
         public static string RunId => requested ? Path.GetFileName(root).Substring("PickDoll-Week17-".Length) : "";
         public static string Root => root;
         public static string DiagnosticsDirectory => System.IO.Path.Combine(root, "diagnostics");
