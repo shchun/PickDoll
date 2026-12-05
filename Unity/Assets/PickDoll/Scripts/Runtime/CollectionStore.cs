@@ -198,7 +198,22 @@ namespace PickDoll
                 string current = ConflictSetFingerprint(archives);
                 return !File.Exists(marker) || !string.Equals(File.ReadAllText(marker), current, StringComparison.Ordinal);
             }
-            catch (DirectoryNotFoundException) { return File.Exists(directory); }
+            catch (DirectoryNotFoundException)
+            {
+                // The owner directory may have appeared after enumeration failed. Recheck it
+                // once; if a reappeared path cannot be read, keep the operation fail-closed.
+                if (File.Exists(directory)) return true;
+                if (!Directory.Exists(directory)) return false;
+                try
+                {
+                    if (File.Exists(System.IO.Path.Combine(directory, ".blocked"))) return true;
+                    var appearedArchives = Directory.GetFiles(directory, "*.json").OrderBy(p => p, StringComparer.Ordinal).ToArray();
+                    if (appearedArchives.Length == 0) return false;
+                    string appearedSet = ConflictSetFingerprint(appearedArchives);
+                    return !File.Exists(marker) || !string.Equals(File.ReadAllText(marker), appearedSet, StringComparison.Ordinal);
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { return true; }
+            }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { return true; }
         }
 

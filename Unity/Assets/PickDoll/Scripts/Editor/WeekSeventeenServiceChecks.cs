@@ -493,7 +493,8 @@ namespace PickDoll.Checks
                 controller.MainAction();
                 Require(!controller.SavedGamesNeedsReview && store.HasUnreviewedCloudConflict(owner) == false, "review action did not acknowledge the archive");
                 startSync.Invoke(controller, null);
-                Require((int)typeof(GameServicesController).GetField("syncBusy", flags).GetValue(controller), "review action did not queue a fresh retry");
+                object syncBusy = typeof(GameServicesController).GetField("syncBusy", flags).GetValue(controller);
+                Require(syncBusy is bool && (bool)syncBusy, "review action did not queue a fresh retry");
                 Require(File.Exists(store.CloudConflictArchivePath(owner)), "retry removed the recovery archive");
             }
             finally
