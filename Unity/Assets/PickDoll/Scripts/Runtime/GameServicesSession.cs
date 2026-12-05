@@ -12,7 +12,8 @@ namespace PickDoll
     public sealed class SavedGamesSyncResult
     {
         public SavedGamesSyncStatus Status;
-        public string SnapshotJson, Error;
+        public string SnapshotJson, Error, ProbeChallenge;
+        public byte[] ObservedPayload;
         public int CloudReceiptCountBeforeSync = -1;
         public bool RequiresReview;
         // The bundled SDK does not expose whether a successful read came from server or cache.

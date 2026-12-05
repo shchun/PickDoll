@@ -40,9 +40,8 @@ namespace PickDoll
         {
             get
             {
-                if (WeekSixteenSoak.Requested) return System.IO.Path.Combine(Application.temporaryCachePath, testDirectory, "collection-v2.json");
-                if (WeekEighteenSavedGamesProbe.TryGetRequest(out _, out _, out var probeNonce)) return System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PickDoll-Week18-Probe-" + probeNonce, "collection-v2.json");
                 if (WeekSeventeenCheckIsolation.Requested) return System.IO.Path.Combine(WeekSeventeenCheckIsolation.Root, "collection-v2.json");
+                if (WeekSixteenSoak.Requested) return System.IO.Path.Combine(Application.temporaryCachePath, testDirectory, "collection-v2.json");
                 var args = Environment.GetCommandLineArgs();
                 if (args.Contains("--pickdoll-week11-test") || args.Contains("--pickdoll-week11-ui") || args.Contains("--pickdoll-week10-test") || args.Contains("--pickdoll-week10-ui") || args.Contains("--pickdoll-week07-test") || args.Contains("--pickdoll-week07-ui") || args.Contains("--pickdoll-week08-test") || args.Contains("--pickdoll-week08-ui") || args.Contains("--pickdoll-week09-test") || args.Contains("--pickdoll-week09-ui"))
                     return System.IO.Path.Combine(System.IO.Path.GetTempPath(), testDirectory, "collection-v2.json");
@@ -53,6 +52,7 @@ namespace PickDoll
         public CollectionStore(string path)
         {
             Path = path ?? throw new ArgumentNullException(nameof(path));
+            WeekSeventeenCheckIsolation.RequireIsolatedPath(Path, "collection save");
             LegacyPath = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path) ?? "", "collection-v1.json");
             RestoreOrMigrate();
         }
@@ -148,9 +148,9 @@ namespace PickDoll
             string temp = null;
             try
             {
-                var directory = System.IO.Path.GetDirectoryName(Path);
-                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-                string stem = Path + ".conflict-" + ownerKey + "-" + Guid.NewGuid().ToString("N");
+                string directory = ConflictDirectory(ownerKey);
+                Directory.CreateDirectory(directory);
+                string stem = System.IO.Path.Combine(directory, Guid.NewGuid().ToString("N"));
                 temp = stem + ".tmp";
                 var archive = new ConflictArchive
                 {
@@ -175,37 +175,106 @@ namespace PickDoll
         public string CloudConflictArchivePath(string ownerKey)
         {
             if (!IsValidOwner(ownerKey) || ownerKey == GuestOwner) return "";
-            string directory = System.IO.Path.GetDirectoryName(Path) ?? "";
-            string prefix = System.IO.Path.GetFileName(Path) + ".conflict-" + ownerKey;
+            string directory = ConflictDirectory(ownerKey);
             try
             {
-                return Directory.GetFiles(directory, prefix + "-*.json").Concat(Directory.GetFiles(directory, prefix + ".blocked"))
-                    .OrderBy(p => p, StringComparer.Ordinal).FirstOrDefault() ?? "";
+                return Directory.GetFiles(directory, "*.json")
+                    .OrderByDescending(File.GetLastWriteTimeUtc).ThenByDescending(p => p, StringComparer.Ordinal).FirstOrDefault()
+                    ?? (File.Exists(System.IO.Path.Combine(directory, ".blocked")) ? System.IO.Path.Combine(directory, ".blocked") : "");
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { return ""; }
+        }
+
+        public bool HasUnreviewedCloudConflict(string ownerKey)
+        {
+            if (!IsValidOwner(ownerKey) || ownerKey == GuestOwner) return false;
+            string directory = ConflictDirectory(ownerKey);
+            string marker = System.IO.Path.Combine(directory, ".reviewed");
+            try
+            {
+                if (File.Exists(System.IO.Path.Combine(directory, ".blocked"))) return true;
+                var archives = Directory.GetFiles(directory, "*.json").OrderBy(p => p, StringComparer.Ordinal).ToArray();
+                if (archives.Length == 0) return false;
+                string current = ConflictSetFingerprint(archives);
+                return !File.Exists(marker) || !string.Equals(File.ReadAllText(marker), current, StringComparison.Ordinal);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { return true; }
+        }
+
+        public bool CanAcknowledgeCloudConflictReview(string ownerKey)
+        {
+            if (!HasUnreviewedCloudConflict(ownerKey)) return false;
+            string directory = ConflictDirectory(ownerKey);
+            try { return !File.Exists(System.IO.Path.Combine(directory, ".blocked")) && Directory.GetFiles(directory, "*.json").Length > 0; }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { return false; }
+        }
+
+        // Acknowledgement is tied to the exact set of preserved archives. A later conflict
+        // creates a new archive and requires a fresh acknowledgement; archives are retained.
+        public bool AcknowledgeCloudConflictReview(string ownerKey)
+        {
+            if (!CanAcknowledgeCloudConflictReview(ownerKey)) return false;
+            string directory = ConflictDirectory(ownerKey);
+            string marker = System.IO.Path.Combine(directory, ".reviewed");
+            string temp = marker + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                var archives = Directory.GetFiles(directory, "*.json").OrderBy(p => p, StringComparer.Ordinal).ToArray();
+                if (archives.Length == 0 || File.Exists(System.IO.Path.Combine(directory, ".blocked"))) return false;
+                string fingerprint = ConflictSetFingerprint(archives);
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    var bytes = Encoding.UTF8.GetBytes(fingerprint);
+                    stream.Write(bytes, 0, bytes.Length); stream.Flush(true);
+                }
+                if (File.Exists(marker)) File.Replace(temp, marker, null); else File.Move(temp, marker);
+                return !HasUnreviewedCloudConflict(ownerKey);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
+            { Error = "Cloud conflict review could not be recorded: " + e.Message; return false; }
+            finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (IOException) { } }
+        }
+
+        static string ConflictSetFingerprint(IEnumerable<string> archives)
+        {
+            using (var stream = new MemoryStream())
+            {
+                foreach (var archive in archives)
+                {
+                    var name = Encoding.UTF8.GetBytes(System.IO.Path.GetFileName(archive));
+                    var bytes = File.ReadAllBytes(archive);
+                    var lengths = BitConverter.GetBytes(name.Length).Concat(BitConverter.GetBytes(bytes.Length)).ToArray();
+                    stream.Write(lengths, 0, lengths.Length);
+                    stream.Write(name, 0, name.Length);
+                    stream.Write(bytes, 0, bytes.Length);
+                }
+                return Hash(stream.ToArray());
+            }
         }
 
         public string BlockCloudOwnerForReview(string ownerKey)
         {
             if (!IsValidOwner(ownerKey) || ownerKey == GuestOwner) return "";
-            var existing = CloudConflictArchivePath(ownerKey);
-            if (!string.IsNullOrEmpty(existing)) return existing;
-            string directory = System.IO.Path.GetDirectoryName(Path) ?? "";
-            string marker = Path + ".conflict-" + ownerKey + ".blocked";
-            string temp = marker + ".tmp";
+            string directory = ConflictDirectory(ownerKey);
+            string marker = System.IO.Path.Combine(directory, ".blocked");
+            string temp = marker + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+                Directory.CreateDirectory(directory);
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    var bytes = Encoding.UTF8.GetBytes("Cloud conflict requires local review; automatic retries are blocked.\n");
+                    var bytes = Encoding.UTF8.GetBytes("Cloud conflict recovery could not be saved; automatic retries are blocked. " + Guid.NewGuid().ToString("N") + "\n");
                     stream.Write(bytes, 0, bytes.Length); stream.Flush(true);
                 }
-                File.Move(temp, marker); return marker;
+                if (File.Exists(marker)) File.Replace(temp, marker, null); else File.Move(temp, marker);
+                return marker;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
             { Error = "Cloud conflict review marker could not be saved: " + e.Message; return ""; }
+            finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (IOException) { } }
         }
+
+        string ConflictDirectory(string ownerKey) => System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Path) ?? "", "conflicts", ownerKey);
 
         public static string EmptyCloudSnapshot() => JsonUtility.ToJson(new CloudSave { schema = CloudSchema, receipts = new List<Receipt>() }, false);
 

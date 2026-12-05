@@ -10,17 +10,19 @@ namespace PickDoll
     // preferences and one fresh OS temporary directory for every run.
     public static class WeekSeventeenCheckIsolation
     {
+        static readonly string[] args = Environment.GetCommandLineArgs();
         public const string Argument = "--pickdoll-week17-check";
-        static readonly bool requested = Environment.GetCommandLineArgs().Contains(Argument) || WeekEighteenSavedGamesProbe.Requested;
+        static readonly bool requested = args.Contains(Argument) || WeekEighteenSavedGamesProbe.Requested;
+        static readonly bool probeRequested = args.Any(a => a.StartsWith("--pickdoll-week18-savedgames-probe=", StringComparison.Ordinal));
         static readonly string root = CreateRoot();
         static string CreateRoot()
         {
             const string prefix = "--pickdoll-week17-run=";
-            string option = Environment.GetCommandLineArgs().FirstOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal));
+            string option = args.FirstOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal));
             Guid run = Guid.Empty;
-            if (option != null && !Guid.TryParseExact(option.Substring(prefix.Length), "N", out run))
+            if (!probeRequested && option != null && !Guid.TryParseExact(option.Substring(prefix.Length), "N", out run))
                 throw new ArgumentException("Invalid Week17 check run ID");
-            if (option == null) run = Guid.NewGuid();
+            if (probeRequested || option == null) run = Guid.NewGuid();
             return Path.GetFullPath(Path.Combine(Path.GetTempPath(), "PickDoll-Week17-" + run.ToString("N")));
         }
         public static bool Requested => requested;
@@ -30,7 +32,11 @@ namespace PickDoll
         public static string PerformanceDirectory => System.IO.Path.Combine(root, "performance");
         public static bool IsIsolatedPath(string path)
         {
-            if (!requested || string.IsNullOrWhiteSpace(path)) return false;
+            return requested && IsWithinRunRoot(path);
+        }
+        public static bool IsWithinRunRoot(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
             string full;
             try { full = Path.GetFullPath(path); }
             catch (ArgumentException) { return false; }

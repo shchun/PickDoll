@@ -107,7 +107,7 @@ namespace PickDoll
                             // before selecting metadata and report failure; never claim a merge.
                             string archivePath = preserveConflict != null ? preserveConflict(originalData, unmergedData) : "";
                             conflictError = !string.IsNullOrEmpty(archivePath)
-                                ? "Saved Games conflict payloads were incompatible; both were archived locally at " + archivePath + " before the SDK kept the original branch. Review recovery before retrying."
+                                ? "Saved Games returned an incompatible conflict. A local recovery copy was preserved before the SDK kept its original branch. Review is required before retrying."
                                 : "Saved Games conflict payloads were incompatible and the local recovery archive failed; local collection remains unchanged. Do not retry until reviewed.";
                             resolver.ChooseMetadata(original);
                         }
@@ -153,7 +153,8 @@ namespace PickDoll
             { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Unavailable, Error = "Probe guard rejected this request." }); return; }
             if (!SavedGamesAvailable)
             { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Unavailable, Error = "Saved Games is unavailable for the probe account." }); return; }
-            if (operation == "write" && !WeekEighteenSavedGamesProbe.ClaimWriteNonce(nonce))
+            string challenge = operation == "write" ? Guid.NewGuid().ToString("N") : "";
+            if (operation == "write" && !WeekEighteenSavedGamesProbe.ClaimWriteNonce(challenge))
             { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "This nonce was already used on this cache. Create a new nonce-bound slot." }); return; }
 #if UNITY_ANDROID && !UNITY_EDITOR
             var client = PlayGamesPlatform.Instance.SavedGame;
@@ -164,6 +165,12 @@ namespace PickDoll
                     (resolver, original, originalData, unmerged, unmergedData) =>
                     {
                         conflictSeen = true;
+                        if (operation == "read")
+                        {
+                            // A B-side observation never resolves a conflict with probe data.
+                            resolver.ChooseMetadata(original);
+                            return;
+                        }
                         if (CollectionStore.TryMergeCloudSnapshots(originalData, unmergedData, out var merged))
                         {
                             var update = new SavedGameMetadataUpdate.Builder().WithUpdatedDescription("PickDoll week 18 synthetic probe").Build();
@@ -181,20 +188,20 @@ namespace PickDoll
                             { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "Probe read failed: " + readStatus }); return; }
                             if (operation == "read")
                             {
-                                if (!CollectionStore.ProbeCloudSnapshotMatches(bytes, nonce))
-                                { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "The independent cache did not contain the expected nonce receipt." }); return; }
+                                if (bytes == null || bytes.Length == 0)
+                                { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "The independent cache returned an empty payload; no data was written." }); return; }
                                 var json = Encoding.UTF8.GetString(bytes);
-                                completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success, SnapshotJson = json, CloudReceiptCountBeforeSync = 1, ServerReadConfirmed = false });
+                                completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success, SnapshotJson = json, ObservedPayload = bytes.ToArray(), CloudReceiptCountBeforeSync = 1, ServerReadConfirmed = false });
                                 return;
                             }
                             if (operation != "write" || bytes != null && bytes.Length != 0)
                             { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "The nonce-bound probe slot was not empty; no data was overwritten." }); return; }
-                            var probeBytes = Encoding.UTF8.GetBytes(CollectionStore.CreateProbeCloudSnapshot(nonce));
+                            var probeBytes = Encoding.UTF8.GetBytes(CollectionStore.CreateProbeCloudSnapshot(challenge));
                             var update = new SavedGameMetadataUpdate.Builder().WithUpdatedDescription("PickDoll week 18 synthetic probe").Build();
                             client.CommitUpdate(metadata, update, probeBytes, (writeStatus, _) =>
                             {
                                 if (writeStatus == SavedGameRequestStatus.Success)
-                                    completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success, SnapshotJson = Encoding.UTF8.GetString(probeBytes), CloudReceiptCountBeforeSync = 0, ServerReadConfirmed = false });
+                                    completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success, SnapshotJson = Encoding.UTF8.GetString(probeBytes), ObservedPayload = probeBytes, ProbeChallenge = challenge, CloudReceiptCountBeforeSync = 0, ServerReadConfirmed = false });
                                 else completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "Probe write failed: " + writeStatus });
                             });
                         });

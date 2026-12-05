@@ -14,6 +14,8 @@ namespace PickDoll
         public GameServicesSession Session { get; private set; }
         public bool NeedsAccountChoice => !string.IsNullOrEmpty(pendingAccountKey);
         public bool SavedGamesNeedsRetry => retryOnReconnect && !reviewRequiredOwners.Contains(Session != null ? Session.AccountKey : "");
+        public bool SavedGamesNeedsReview => Session != null && Session.IsAuthenticated && reviewRequiredOwners.Contains(Session.AccountKey);
+        public bool CanAcknowledgeSavedGamesReview => SavedGamesNeedsReview && reviewAcknowledgementAvailableOwners.Contains(Session.AccountKey);
         public string SavedGamesMessage { get; private set; } = "Guest collection stays on this device.";
         public int GetGuestTotal() => receiver != null && receiver.Store != null ? receiver.Store.GuestTotal : 0;
         public int GetPendingAccountTotal() => receiver != null && receiver.Store != null ? receiver.Store.CountForOwner(pendingAccountKey) : 0;
@@ -24,6 +26,7 @@ namespace PickDoll
         bool syncQueued, syncBusy, retryOnReconnect, lastOnline;
         bool probeStarted, probeInFlight;
         readonly HashSet<string> reviewRequiredOwners = new HashSet<string>(StringComparer.Ordinal);
+        readonly HashSet<string> reviewAcknowledgementAvailableOwners = new HashSet<string>(StringComparer.Ordinal);
         double syncAt, syncDeadline, probeDeadline;
         int syncGeneration, probeGeneration;
         int guestCountAtConnection, accountCountAtConnection;
@@ -31,6 +34,13 @@ namespace PickDoll
         string lastStoreError = "";
         bool appPaused, focused = true, initiallyAttempted;
         GameServicesState lastState;
+
+        public static bool CanReviewCloudConflict(CollectionStore store, bool authenticated, string sessionOwner) =>
+            authenticated && !string.IsNullOrEmpty(sessionOwner) && store != null && store.ActiveOwner == sessionOwner && store.HasUnreviewedCloudConflict(sessionOwner);
+
+        public static bool IsCurrentSavedGamesResponse(int responseGeneration, int currentGeneration, bool authenticated,
+            string sessionOwner, string activeOwner, string requestOwner) =>
+            responseGeneration == currentGeneration && authenticated && !string.IsNullOrEmpty(requestOwner) && sessionOwner == requestOwner && activeOwner == requestOwner;
 
         void Start()
         {
@@ -51,34 +61,34 @@ namespace PickDoll
         void Update()
         {
             if (Session == null) return;
+            bool probeRequested = WeekEighteenSavedGamesProbe.Requested;
+            string probeOperation = "", probeSlot = "", probeNonce = "";
+            bool validProbe = probeRequested && WeekEighteenSavedGamesProbe.TryGetRequest(out probeOperation, out probeSlot, out probeNonce);
+            if (probeRequested && !validProbe)
+            {
+                if (!probeStarted) { probeStarted = true; WeekEighteenSavedGamesProbe.WriteRejectedReport(); }
+                return;
+            }
             if (!appPaused && focused && !initiallyAttempted)
             { initiallyAttempted = true; Session.SignIn(false); }
             Session.Tick();
             RefreshStoreError();
-            bool probeRequested = WeekEighteenSavedGamesProbe.Requested;
-            string probeOperation = "", probeSlot = "", probeNonce = "";
-            bool validProbe = probeRequested && WeekEighteenSavedGamesProbe.TryGetRequest(out probeOperation, out probeSlot, out probeNonce);
             if (!probeRequested) PrepareAccount();
             bool online = Session.IsAuthenticated && Application.internetReachability != NetworkReachability.NotReachable;
             if (!lastOnline && online && retryOnReconnect && !NeedsAccountChoice) QueueSavedGamesSync(0);
             lastOnline = online;
             if (probeRequested)
             {
-                if (!validProbe)
-                {
-                    if (!probeStarted) { probeStarted = true; WeekEighteenSavedGamesProbe.WriteRejectedReport(); }
-                    return;
-                }
                 if (probeInFlight && Time.realtimeSinceStartupAsDouble >= probeDeadline)
                 {
                     probeInFlight = false; probeGeneration++;
-                    WeekEighteenSavedGamesProbe.WriteReport(probeOperation, probeSlot, probeNonce,
+                    WeekEighteenSavedGamesProbe.WriteReport(probeOperation, probeSlot,
                         new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "Probe request timed out." });
                 }
                 if (!probeStarted && Session.IsAuthenticated)
                 {
                     probeStarted = true;
-                    if (savedGames == null) WeekEighteenSavedGamesProbe.WriteReport(probeOperation, probeSlot, probeNonce, null);
+                    if (savedGames == null) WeekEighteenSavedGamesProbe.WriteReport(probeOperation, probeSlot, null);
                     else
                     {
                         int activeProbeGeneration = ++probeGeneration;
@@ -87,7 +97,7 @@ namespace PickDoll
                         {
                             if (probeGeneration != activeProbeGeneration) return;
                             probeInFlight = false;
-                            WeekEighteenSavedGamesProbe.WriteReport(probeOperation, probeSlot, probeNonce, result);
+                            WeekEighteenSavedGamesProbe.WriteReport(probeOperation, probeSlot, result);
                             SavedGamesMessage = result != null && result.Status == SavedGamesSyncStatus.Success
                                 ? "Synthetic probe completed. Server durability is unconfirmed."
                                 : "Synthetic probe failed. No user collection was touched.";
@@ -98,7 +108,7 @@ namespace PickDoll
                     Session.State == GameServicesState.TimedOut || Session.State == GameServicesState.SetupRequired || Session.State == GameServicesState.Unsupported))
                 {
                     probeStarted = true;
-                    WeekEighteenSavedGamesProbe.WriteReport(probeOperation, probeSlot, probeNonce,
+                    WeekEighteenSavedGamesProbe.WriteReport(probeOperation, probeSlot,
                         new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Unavailable, Error = "Probe authentication was unavailable: " + Session.State });
                 }
                 return;
@@ -184,10 +194,16 @@ namespace PickDoll
         bool MarkCloudReviewRequired(string owner)
         {
             if (reviewRequiredOwners.Contains(owner)) return true;
-            string archive = receiver != null && receiver.Store != null ? receiver.Store.CloudConflictArchivePath(owner) : "";
-            if (string.IsNullOrEmpty(archive)) return false;
-            reviewRequiredOwners.Add(owner); retryOnReconnect = false;
-            SavedGamesMessage = "This account has a saved conflict recovery archive. Review it before retrying Saved Games: " + archive;
+            bool needsReview = receiver != null && receiver.Store != null && receiver.Store.HasUnreviewedCloudConflict(owner);
+            if (!needsReview) return false;
+            reviewRequiredOwners.Add(owner);
+            bool canAcknowledge = receiver.Store.CanAcknowledgeCloudConflictReview(owner);
+            if (canAcknowledge) reviewAcknowledgementAvailableOwners.Add(owner);
+            else reviewAcknowledgementAvailableOwners.Remove(owner);
+            retryOnReconnect = false;
+            SavedGamesMessage = canAcknowledge
+                ? "A saved conflict needs review. Your local collection and recovery copy are preserved. Review the conflict notice, then choose the review-and-retry action."
+                : "A saved conflict could not be safely archived. Your local collection is preserved; automatic retry is paused until support can review it.";
             return true;
         }
 
@@ -215,12 +231,15 @@ namespace PickDoll
             {
                 if (generation != syncGeneration) return;
                 syncBusy = false;
-                if (Session == null || !Session.IsAuthenticated || Session.AccountKey != owner || receiver.Store.ActiveOwner != owner) return;
+                if (Session == null || !IsCurrentSavedGamesResponse(generation, syncGeneration, Session.IsAuthenticated, Session.AccountKey, receiver.Store.ActiveOwner, owner)) return;
                 if (result == null || result.Status != SavedGamesSyncStatus.Success || string.IsNullOrEmpty(result.SnapshotJson))
                 {
                     if (result != null && result.RequiresReview)
                     {
-                        reviewRequiredOwners.Add(owner); retryOnReconnect = false;
+                        reviewRequiredOwners.Add(owner);
+                        if (receiver.Store.CanAcknowledgeCloudConflictReview(owner)) reviewAcknowledgementAvailableOwners.Add(owner);
+                        else reviewAcknowledgementAvailableOwners.Remove(owner);
+                        retryOnReconnect = false;
                         string archive = receiver.Store.BlockCloudOwnerForReview(owner);
                         SavedGamesMessage = result.Error + (string.IsNullOrEmpty(archive) ? " Automatic retries are blocked for this session; the persistent review marker could not be stored." : " Review this local recovery record before any retry: " + archive);
                     }
@@ -240,6 +259,25 @@ namespace PickDoll
         }
 
         public void RetrySavedGames() => QueueSavedGamesSync(0);
+        public bool ReviewConflictAndRetrySavedGames()
+        {
+            if (Session == null || !Session.IsAuthenticated || receiver == null || receiver.Store == null) return false;
+            string owner = Session.AccountKey;
+            if (owner.Length == 0 || receiver.Store.ActiveOwner != owner || !receiver.Store.AcknowledgeCloudConflictReview(owner)) return false;
+            reviewRequiredOwners.Remove(owner);
+            reviewAcknowledgementAvailableOwners.Remove(owner);
+            retryOnReconnect = true;
+            SavedGamesMessage = "Review recorded. The recovery copy remains saved; retrying after a fresh cloud read and validation.";
+            QueueSavedGamesSync(0);
+            return true;
+        }
+
+        public void MainAction()
+        {
+            if (CanAcknowledgeSavedGamesReview) ReviewConflictAndRetrySavedGames();
+            else SignInOrRetry();
+        }
+
         public void SignInOrRetry()
         {
             if (Session == null) return;

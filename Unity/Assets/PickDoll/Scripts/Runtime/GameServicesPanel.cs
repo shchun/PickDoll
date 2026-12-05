@@ -33,7 +33,7 @@ namespace PickDoll
             rows = new Text[3];
             for (int i = 0; i < rows.Length; i++) rows[i] = Label(panel, "", 12 - i * 42, 22);
             var login = Box("Sign in to Play Games", panel, new Vector2(0, -132), new Vector2(360, 46));
-            actionLabel = AddButton(login, "SIGN IN", () => services.SignInOrRetry()); action = login.GetComponent<Button>();
+            actionLabel = AddButton(login, "SIGN IN", () => services.MainAction()); action = login.GetComponent<Button>();
             var connect = Box("Connect guest collection", panel, new Vector2(0, -132), new Vector2(420, 46));
             AddButton(connect, "MERGE GUEST + ACCOUNT", () => services.ChooseAccount(true)); connectGuest = connect.GetComponent<Button>();
             var separate = Box("Keep guest collection separate", panel, new Vector2(0, -186), new Vector2(420, 46));
@@ -99,10 +99,12 @@ namespace PickDoll
             }
             bool pending = session.Milestones.Any(r => session.Total >= r.Threshold && session.MilestoneState(r.Threshold) != MilestoneSyncState.Sent);
             bool retrySave = services.SavedGamesNeedsRetry;
-            actionLabel.text = session.State == GameServicesState.SigningIn ? "SIGNING IN..." :
+            actionLabel.text = session.State == GameServicesState.SigningIn ? "SIGNING IN..." : services.SavedGamesNeedsReview
+                ? (services.CanAcknowledgeSavedGamesReview ? "REVIEW CONFLICT & RETRY SAVE" : "CONFLICT NEEDS SUPPORT REVIEW") :
                 session.IsAuthenticated ? (pending ? "RETRY SYNC" : retrySave ? "RETRY SAVE" : "CONNECTED") : "SIGN IN";
             action.gameObject.SetActive(true); connectGuest.gameObject.SetActive(false); keepGuest.gameObject.SetActive(false);
-            action.interactable = session.CanSignIn && session.State != GameServicesState.SigningIn && (!session.IsAuthenticated || pending || retrySave);
+            action.interactable = session.State != GameServicesState.SigningIn &&
+                (services.CanAcknowledgeSavedGamesReview || session.CanSignIn && (!session.IsAuthenticated || pending || retrySave));
         }
         static RectTransform Box(string name, Transform parent, Vector2 position, Vector2 size)
         {

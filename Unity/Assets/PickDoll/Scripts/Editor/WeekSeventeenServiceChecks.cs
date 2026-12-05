@@ -269,6 +269,9 @@ namespace PickDoll.Checks
 #if UNITY_EDITOR
             Case("legacy_v1_primary_and_backup_remain_byte_identical", LegacyStore);
             Case("week18_migration_owner_separation_and_receipt_union", WeekEighteenCollection);
+            Case("week18_probe_arguments_fail_closed_and_hide_read_challenge", WeekEighteenProbeArguments);
+            Case("week18_check_store_paths_stay_inside_run_root", WeekEighteenPathIsolation);
+            Case("week18_review_and_late_response_require_matching_owner_and_generation", WeekEighteenOwnerGates);
 #endif
         }
 
@@ -282,7 +285,7 @@ namespace PickDoll.Checks
 #if UNITY_EDITOR
         static void WeekEighteenCollection()
         {
-            string directory = Path.Combine(Path.GetTempPath(), "PickDoll-Week18-" + Guid.NewGuid().ToString("N"));
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "week18-check-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             string legacyPath = Path.Combine(directory, "collection-v1.json");
             string currentPath = Path.Combine(directory, "collection-v2.json");
@@ -314,19 +317,30 @@ namespace PickDoll.Checks
                 var archive = reopened.PreserveCloudConflict(ownerA, conflictA, conflictB);
                 Require(File.Exists(archive) && !File.ReadAllText(archive).Contains("account-A"), "raw cloud conflict was not preserved without the provider ID");
                 Require(reopened.CloudConflictArchivePath(ownerA) == archive, "recovery archive was not discoverable to block automatic retry");
+                Require(reopened.HasUnreviewedCloudConflict(ownerA) && reopened.CanAcknowledgeCloudConflictReview(ownerA), "new conflict did not require explicit review");
+                bool acknowledged = reopened.AcknowledgeCloudConflictReview(ownerA);
+                Require(acknowledged, "review acknowledgement could not be recorded: " + (reopened.Error ?? "no storage error"));
+                Require(!reopened.HasUnreviewedCloudConflict(ownerA), "review acknowledgement did not unlock the preserved conflict set");
+                Require(File.Exists(archive) && !reopened.AcknowledgeCloudConflictReview(ownerA), "acknowledgement deleted the archive or could be repeated without a new conflict");
+                var newerArchive = reopened.PreserveCloudConflict(ownerA, conflictB, conflictA);
+                Require(File.Exists(newerArchive) && reopened.HasUnreviewedCloudConflict(ownerA), "a later conflict reused an earlier acknowledgement");
+                Require(reopened.AcknowledgeCloudConflictReview(ownerA) && File.Exists(newerArchive), "later conflict review did not preserve its recovery copy");
+                string unarchivedBlock = reopened.BlockCloudOwnerForReview(ownerA);
+                Require(File.Exists(unarchivedBlock) && reopened.HasUnreviewedCloudConflict(ownerA) && !reopened.CanAcknowledgeCloudConflictReview(ownerA), "failed archive after a prior review reused the old acknowledgement");
+                string blocked = reopened.BlockCloudOwnerForReview(ownerB);
+                Require(File.Exists(blocked) && reopened.HasUnreviewedCloudConflict(ownerB) && !reopened.CanAcknowledgeCloudConflictReview(ownerB), "missing recovery copy was incorrectly acknowledged");
                 string probe = CollectionStore.CreateProbeCloudSnapshot("00112233445566778899aabbccddeeff");
                 Require(CollectionStore.ProbeCloudSnapshotMatches(Encoding.UTF8.GetBytes(probe), "00112233445566778899aabbccddeeff"), "synthetic probe nonce was not preserved");
             }
             finally
             {
-                foreach (var file in Directory.GetFiles(directory)) File.Delete(file);
-                Directory.Delete(directory);
+                DeleteIsolatedTestTree(directory);
             }
         }
 
         static void LegacyStore()
         {
-            string directory = Path.Combine(Path.GetTempPath(), "PickDoll-Week17-" + Guid.NewGuid().ToString("N"));
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "week17-check-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             string path = Path.Combine(directory, "collection-v1.json");
             string migratedPath = Path.Combine(directory, "collection-v2.json");
@@ -353,9 +367,72 @@ namespace PickDoll.Checks
             }
             finally
             {
-                foreach (var file in Directory.GetFiles(directory)) File.Delete(file);
-                Directory.Delete(directory);
+                DeleteIsolatedTestTree(directory);
             }
+        }
+
+        static void WeekEighteenProbeArguments()
+        {
+            const string arg = "--pickdoll-week18-savedgames-probe=";
+            const string slot = "pickdoll_week18_test_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            Require(WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "write|" + slot }, true, out var op, out var parsedSlot, out var nonce) &&
+                op == "write" && parsedSlot == slot && nonce.Length == 0, "valid A write arguments were rejected");
+            Require(WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "read|" + slot }, true, out op, out parsedSlot, out nonce) &&
+                op == "read" && parsedSlot == slot && nonce.Length == 0, "B read still requires the private challenge");
+            Require(!WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "read|" + slot + "|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }, true, out _, out _, out _), "B could receive the private challenge");
+            Require(!WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "read|../collection-v2.json" }, true, out _, out _, out _), "non-dedicated slot path was accepted");
+            Require(!WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "read|" + slot, arg + "read|" + slot }, true, out _, out _, out _), "duplicate probe flags were accepted");
+            Require(!WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "read|" + slot }, false, out _, out _, out _), "non-debug probe execution was accepted");
+        }
+
+        static void WeekEighteenPathIsolation()
+        {
+            Require(WeekSeventeenCheckIsolation.Requested, "runner did not enable isolated storage mode");
+            Require(WeekSeventeenCheckIsolation.IsIsolatedPath(WeekSeventeenCheckIsolation.Root), "generated temporary root was rejected");
+            Require(WeekSeventeenCheckIsolation.IsIsolatedPath(CollectionStore.DefaultPath), "default collection path escaped the run root");
+            bool rejected = false;
+            try { new CollectionStore(Path.Combine(Path.GetTempPath(), "PickDoll-Week18-Escape-" + Guid.NewGuid().ToString("N"), "collection-v2.json")); }
+            catch (InvalidOperationException) { rejected = true; }
+            Require(rejected, "explicit store path outside the current run root was accepted");
+        }
+
+        static void WeekEighteenOwnerGates()
+        {
+            string ownerA = CollectionStore.AccountOwnerKey("gate-account-A");
+            string ownerB = CollectionStore.AccountOwnerKey("gate-account-B");
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "owner-gate-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var store = new CollectionStore(Path.Combine(directory, "collection-v2.json"));
+                Require(store.SetActiveOwner(ownerA), "test owner could not be selected");
+                var left = Encoding.UTF8.GetBytes("{\"schema\":1,\"receipts\":[{\"ticket\":\"gate\",\"species\":\"rabbit\"}]}");
+                var right = Encoding.UTF8.GetBytes("{\"schema\":1,\"receipts\":[{\"ticket\":\"gate\",\"species\":\"bear\"}]}");
+                Require(store.PreserveCloudConflict(ownerA, left, right).Length > 0, "owner gate conflict was not archived");
+                Require(GameServicesController.CanReviewCloudConflict(store, true, ownerA), "matching authenticated owner could not review");
+                Require(!GameServicesController.CanReviewCloudConflict(store, false, ownerA), "unauthenticated review was allowed");
+                Require(!GameServicesController.CanReviewCloudConflict(store, true, ownerB), "different account could review this owner's conflict");
+                Require(GameServicesController.IsCurrentSavedGamesResponse(3, 3, true, ownerA, ownerA, ownerA), "current matching response was rejected");
+                Require(!GameServicesController.IsCurrentSavedGamesResponse(2, 3, true, ownerA, ownerA, ownerA), "late response generation was accepted");
+                Require(!GameServicesController.IsCurrentSavedGamesResponse(3, 3, true, ownerB, ownerA, ownerA), "account-mismatched response was accepted");
+                Require(store.SetActiveOwner(ownerB), "second test owner could not be selected");
+                int addedBefore = store.Total;
+                bool responseAllowed = GameServicesController.IsCurrentSavedGamesResponse(3, 3, true, ownerB, ownerB, ownerA);
+                if (responseAllowed) store.MergeCloudSnapshot("{\"schema\":1,\"receipts\":[{\"ticket\":\"gate\",\"species\":\"rabbit\"}]}", out _);
+                Require(!responseAllowed && store.Total == addedBefore,
+                    "mismatched or duplicate response altered active local progress");
+            }
+            finally
+            {
+                DeleteIsolatedTestTree(directory);
+            }
+        }
+
+        static void DeleteIsolatedTestTree(string directory)
+        {
+            if (!WeekSeventeenCheckIsolation.IsWithinRunRoot(directory))
+                throw new InvalidOperationException("Refusing to clean outside the generated synthetic test root.");
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
         }
         [UnityEditor.MenuItem("PickDoll/Week 17/Validate Game Services")]
         public static void Run()
