@@ -171,6 +171,14 @@ namespace PickDoll
         {
             InitializeDirectIntentRequest();
             if (intentDecisionResolved) return SuppressSceneStartup;
+            if (WeekSeventeenCheckIsolation.RootSelectionFailed)
+            {
+                intentDecision = DirectIntentDecision.Reject;
+                intentDecisionResolved = true;
+                Debug.LogWarning("PICKDOLL_WEEK18_PROBE_PREFLIGHT_FAILED " + FormatPreflightFailureMarker(
+                    "root_select", WeekSeventeenCheckIsolation.RootPathCategory, WeekSeventeenCheckIsolation.RootFailureType));
+                return true;
+            }
             var candidate = CurrentDecision;
             if (candidate == DirectIntentDecision.None)
             {
@@ -180,18 +188,30 @@ namespace PickDoll
             }
             bool preflightSucceeded = false;
             string pendingPath = "";
+            string stage = "boundary";
+            string pathCategory = WeekSeventeenCheckIsolation.RootPathCategory;
             try
             {
-                string root = Path.GetFullPath(WeekSeventeenCheckIsolation.Root);
-                string temp = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-                if (!root.StartsWith(temp, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Isolation root escaped temporary storage.");
+                string root = WeekSeventeenCheckIsolation.CanonicalizeIsolatedPath(WeekSeventeenCheckIsolation.Root);
+                string rootBase = WeekSeventeenCheckIsolation.RootBase;
+                if (string.IsNullOrEmpty(rootBase) || !WeekSeventeenCheckIsolation.IsPathWithinBase(root, rootBase))
+                    throw new InvalidOperationException("Isolation root escaped its selected base directory.");
+                if (WeekSeventeenCheckIsolation.IsReparsePointIfPresent(root))
+                    throw new InvalidOperationException("Isolation root is a reparse point.");
+                stage = "create";
                 Directory.CreateDirectory(root);
+                string createdRoot = WeekSeventeenCheckIsolation.CanonicalizeIsolatedPath(root);
+                if (!WeekSeventeenCheckIsolation.IsPathWithinBase(createdRoot, rootBase) ||
+                    WeekSeventeenCheckIsolation.IsReparsePointIfPresent(root))
+                    throw new InvalidOperationException("Created isolation root failed its canonical boundary check.");
                 string reportId = Guid.NewGuid().ToString("N");
                 pendingPath = Path.Combine(root, "week18-probe-preflight-" + reportId + ".pending");
                 string markerPath = Path.Combine(root, "week18-probe-preflight-" + reportId + ".txt");
+                stage = "pending_write";
                 using (var stream = new FileStream(pendingPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
                 {
+                    writer.WriteLine("path_category=" + pathCategory);
                     writer.WriteLine("status=" + PreflightStatus(candidate));
                     writer.WriteLine("request_received=" + BoolOrUnknown(intentInputObserved));
                     writer.WriteLine("request_marker_present=" + (intentInspectionFailed ? "unknown" : BoolOrUnknown(intentMarkerPresent)));
@@ -214,6 +234,7 @@ namespace PickDoll
                     writer.Flush();
                     stream.Flush();
                 }
+                stage = "commit";
                 File.Move(pendingPath, markerPath);
                 pendingPath = "";
                 preflightSucceeded = true;
@@ -227,7 +248,8 @@ namespace PickDoll
                     try { if (File.Exists(pendingPath)) File.Delete(pendingPath); }
                     catch { }
                 }
-                Debug.LogWarning("PICKDOLL_WEEK18_PROBE_PREFLIGHT_FAILED " + e.GetType().Name);
+                Debug.LogWarning("PICKDOLL_WEEK18_PROBE_PREFLIGHT_FAILED " +
+                    FormatPreflightFailureMarker(stage, pathCategory, e.GetType().Name));
             }
             intentDecision = ApplyPreflightResult(candidate, preflightSucceeded);
             intentDecisionResolved = true;
@@ -240,6 +262,17 @@ namespace PickDoll
             if (decision == DirectIntentDecision.LiveWrite) return "live_write_preflight_ready";
             if (decision == DirectIntentDecision.LiveRead) return "live_read_preflight_ready";
             return intentInspectionFailed ? "rejected_intent_inspection_failed" : "rejected_request";
+        }
+
+        public static string FormatPreflightFailureMarker(string stage, string pathCategory, string exceptionType)
+        {
+            bool knownStage = stage == "root_select" || stage == "boundary" || stage == "create" ||
+                stage == "pending_write" || stage == "commit";
+            string safeStage = knownStage ? stage : "unknown";
+            string safeCategory = pathCategory == "app_cache" || pathCategory == "os_temp" ? pathCategory : "unknown";
+            var safeException = new string((exceptionType ?? "").Where(char.IsLetterOrDigit).Take(64).ToArray());
+            if (safeException.Length == 0) safeException = "unknown";
+            return "stage=" + safeStage + " path_category=" + safeCategory + " exception=" + safeException;
         }
 
         static string BoolOrUnknown(bool value) => intentInspectionFailed ? "unknown" : value ? "true" : "false";

@@ -491,11 +491,23 @@ namespace PickDoll.Checks
         {
             Require(WeekSeventeenCheckIsolation.Requested, "runner did not enable isolated storage mode");
             Require(WeekSeventeenCheckIsolation.IsIsolatedPath(WeekSeventeenCheckIsolation.Root), "generated temporary root was rejected");
+            Require(WeekSeventeenCheckIsolation.IsPathWithinBase(WeekSeventeenCheckIsolation.Root, WeekSeventeenCheckIsolation.RootBase) &&
+                WeekSeventeenCheckIsolation.IsPathWithinBase(Path.Combine(WeekSeventeenCheckIsolation.Root, "diagnostics"), WeekSeventeenCheckIsolation.RootBase),
+                "selected root or its diagnostics child escaped the selected base");
+            Require(!WeekSeventeenCheckIsolation.IsPathWithinBase(WeekSeventeenCheckIsolation.Root + "-outside", WeekSeventeenCheckIsolation.RootBase) &&
+                !WeekSeventeenCheckIsolation.IsPathWithinBase(Path.Combine(WeekSeventeenCheckIsolation.Root, "..", "escape"), WeekSeventeenCheckIsolation.Root),
+                "lookalike-prefix or parent traversal passed the selected-base boundary check");
             Require(WeekSeventeenCheckIsolation.IsIsolatedPath(CollectionStore.DefaultPath), "default collection path escaped the run root");
             bool rejected = false;
             try { new CollectionStore(Path.Combine(Path.GetTempPath(), "PickDoll-Week18-Escape-" + Guid.NewGuid().ToString("N"), "collection-v2.json")); }
             catch (InvalidOperationException) { rejected = true; }
             Require(rejected, "explicit store path outside the current run root was accepted");
+            string marker = WeekEighteenSavedGamesProbe.FormatPreflightFailureMarker("pending_write", "app_cache", "UnauthorizedAccessException");
+            Require(marker == "stage=pending_write path_category=app_cache exception=UnauthorizedAccessException" &&
+                !marker.Contains(WeekSeventeenCheckIsolation.Root) &&
+                WeekEighteenSavedGamesProbe.FormatPreflightFailureMarker("/raw/private/path", "/raw/cache", "IOException") ==
+                    "stage=unknown path_category=unknown exception=IOException",
+                "preflight failure marker did not retain only bounded stage/category/type fields");
         }
 
         static void WeekEighteenOwnerGates()
