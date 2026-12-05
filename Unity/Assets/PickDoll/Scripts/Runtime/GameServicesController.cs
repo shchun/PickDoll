@@ -227,8 +227,12 @@ namespace PickDoll
             syncDeadline = Time.realtimeSinceStartupAsDouble + SavedGamesRequestTimeout;
             syncBusy = true; SavedGamesMessage = "Syncing account collection…";
             savedGames.SynchronizeCollection(snapshot,
-                (original, unmerged) => receiver.Store.PreserveCloudConflict(owner, original, unmerged), result =>
-            {
+                (original, unmerged) => receiver.Store.PreserveCloudConflict(owner, original, unmerged),
+                result => HandleSavedGamesSyncResult(generation, owner, result));
+        }
+
+        void HandleSavedGamesSyncResult(int generation, string owner, SavedGamesSyncResult result)
+        {
                 if (generation != syncGeneration) return;
                 syncBusy = false;
                 if (Session == null || !IsCurrentSavedGamesResponse(generation, syncGeneration, Session.IsAuthenticated, Session.AccountKey, receiver.Store.ActiveOwner, owner)) return;
@@ -237,11 +241,18 @@ namespace PickDoll
                     if (result != null && result.RequiresReview)
                     {
                         reviewRequiredOwners.Add(owner);
-                        if (receiver.Store.CanAcknowledgeCloudConflictReview(owner)) reviewAcknowledgementAvailableOwners.Add(owner);
-                        else reviewAcknowledgementAvailableOwners.Remove(owner);
                         retryOnReconnect = false;
-                        string archive = receiver.Store.BlockCloudOwnerForReview(owner);
-                        SavedGamesMessage = result.Error + (string.IsNullOrEmpty(archive) ? " Automatic retries are blocked for this session; the persistent review marker could not be stored." : " Review this local recovery record before any retry: " + archive);
+                        if (result.RecoveryArchivePreserved && receiver.Store.CanAcknowledgeCloudConflictReview(owner))
+                        {
+                            reviewAcknowledgementAvailableOwners.Add(owner);
+                            SavedGamesMessage = "A cloud conflict was saved for review. Your local collection and recovery copy are preserved. Review it, then choose review and retry.";
+                        }
+                        else
+                        {
+                            reviewAcknowledgementAvailableOwners.Remove(owner);
+                            receiver.Store.BlockCloudOwnerForReview(owner);
+                            SavedGamesMessage = "A cloud conflict could not be safely saved for review. Your local collection is preserved; retry is paused until support can review it.";
+                        }
                     }
                     else { retryOnReconnect = true; SavedGamesMessage = result?.Error ?? "Saved Games sync failed. Local progress is safe."; }
                     return;
@@ -255,7 +266,6 @@ namespace PickDoll
                 SavedGamesMessage = guestSummary + "; account local " + accountCountAtConnection + "; SDK snapshot " + result.CloudReceiptCountBeforeSync + "; account total " + receiver.Store.Total + " unique receipts." +
                     (result.ServerReadConfirmed ? " Service read confirmed." : " Read source is unconfirmed.");
                 if (retryOnReconnect) QueueSavedGamesSync(0);
-            });
         }
 
         public void RetrySavedGames() => QueueSavedGamesSync(0);

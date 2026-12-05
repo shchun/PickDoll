@@ -198,6 +198,7 @@ namespace PickDoll
                 string current = ConflictSetFingerprint(archives);
                 return !File.Exists(marker) || !string.Equals(File.ReadAllText(marker), current, StringComparison.Ordinal);
             }
+            catch (DirectoryNotFoundException) { return File.Exists(directory); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { return true; }
         }
 

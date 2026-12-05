@@ -45,6 +45,22 @@ namespace PickDoll.Checks
                 ImmediateSend?.Invoke(id, completed);
             }
         }
+        sealed class ConflictSyncBackend : ISavedGamesBackend
+        {
+            public bool SavedGamesAvailable => true;
+            public int Calls;
+            public void SynchronizeCollection(string snapshot, Func<byte[], byte[], string> preserveConflict, Action<SavedGamesSyncResult> completed)
+            {
+                Calls++;
+                if (Calls == 1)
+                {
+                    string archive = preserveConflict(Encoding.UTF8.GetBytes("bad-original"), Encoding.UTF8.GetBytes("bad-unmerged"));
+                    completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, RequiresReview = true,
+                        RecoveryArchivePreserved = !string.IsNullOrEmpty(archive), Error = "Synthetic conflict." });
+                }
+            }
+            public void RunSyntheticProbe(string operation, string slot, string nonce, Action<SavedGamesSyncResult> completed) { }
+        }
         sealed class Fixture : IDisposable
         {
             public int Count;
@@ -272,6 +288,8 @@ namespace PickDoll.Checks
             Case("week18_probe_arguments_fail_closed_and_hide_read_challenge", WeekEighteenProbeArguments);
             Case("week18_check_store_paths_stay_inside_run_root", WeekEighteenPathIsolation);
             Case("week18_review_and_late_response_require_matching_owner_and_generation", WeekEighteenOwnerGates);
+            Case("week18_missing_conflict_directory_is_not_a_review_block", WeekEighteenMissingConflictDirectory);
+            Case("week18_controller_reviews_preserved_conflict_and_retries", WeekEighteenControllerConflictReview);
 #endif
         }
 
@@ -406,6 +424,7 @@ namespace PickDoll.Checks
             {
                 var store = new CollectionStore(Path.Combine(directory, "collection-v2.json"));
                 Require(store.SetActiveOwner(ownerA), "test owner could not be selected");
+                Require(!store.HasUnreviewedCloudConflict(ownerA) && !store.CanAcknowledgeCloudConflictReview(ownerA), "new owner without conflict files was treated as review-required");
                 var left = Encoding.UTF8.GetBytes("{\"schema\":1,\"receipts\":[{\"ticket\":\"gate\",\"species\":\"rabbit\"}]}");
                 var right = Encoding.UTF8.GetBytes("{\"schema\":1,\"receipts\":[{\"ticket\":\"gate\",\"species\":\"bear\"}]}");
                 Require(store.PreserveCloudConflict(ownerA, left, right).Length > 0, "owner gate conflict was not archived");
@@ -424,6 +443,63 @@ namespace PickDoll.Checks
             }
             finally
             {
+                DeleteIsolatedTestTree(directory);
+            }
+        }
+
+        static void WeekEighteenMissingConflictDirectory()
+        {
+            string owner = CollectionStore.AccountOwnerKey("missing-conflict-directory");
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "missing-conflict-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var store = new CollectionStore(Path.Combine(directory, "collection-v2.json"));
+                Require(store.SetActiveOwner(owner), "test owner could not be selected");
+                Require(!store.HasUnreviewedCloudConflict(owner) && !store.CanAcknowledgeCloudConflictReview(owner), "absent conflict directory was treated as an IO error");
+                string conflictRoot = Path.Combine(directory, "conflicts");
+                Directory.CreateDirectory(conflictRoot);
+                File.WriteAllText(Path.Combine(conflictRoot, owner), "not a directory");
+                Require(store.HasUnreviewedCloudConflict(owner) && !store.CanAcknowledgeCloudConflictReview(owner), "an IO/path-type error was treated as no conflict");
+            }
+            finally { DeleteIsolatedTestTree(directory); }
+        }
+
+        static void WeekEighteenControllerConflictReview()
+        {
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "controller-conflict-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            var store = new CollectionStore(Path.Combine(directory, "collection-v2.json"));
+            string owner = CollectionStore.AccountOwnerKey("controller-conflict-owner");
+            Require(store.SetActiveOwner(owner), "synthetic owner could not be selected");
+            var auth = new Backend(); auth.CurrentPlayerId = "controller-conflict-owner";
+            var session = new GameServicesSession(auth, Catalog(), () => store.Total, () => 0, () => true);
+            session.SignIn(false); auth.CompleteAuth(0, player: "controller-conflict-owner"); session.Tick();
+            var gameObject = new UnityEngine.GameObject("week18-controller-check");
+            try
+            {
+                var receiver = gameObject.AddComponent<PrizeReceiver>();
+                typeof(PrizeReceiver).GetField("<Store>k__BackingField", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(receiver, store);
+                var controller = gameObject.AddComponent<GameServicesController>();
+                var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                typeof(GameServicesController).GetField("receiver", flags).SetValue(controller, receiver);
+                typeof(GameServicesController).GetField("savedGames", flags).SetValue(controller, new ConflictSyncBackend());
+                typeof(GameServicesController).GetField("<Session>k__BackingField", flags).SetValue(controller, session);
+                var startSync = typeof(GameServicesController).GetMethod("StartSavedGamesSync", flags);
+                startSync.Invoke(controller, null);
+                Require(controller.SavedGamesNeedsReview && controller.CanAcknowledgeSavedGamesReview, "preserved conflict did not reach review action");
+                Require(!controller.SavedGamesMessage.Contains(owner) && !controller.SavedGamesMessage.Contains(directory), "user message exposed owner or local path");
+                Require(!File.Exists(Path.Combine(directory, "conflicts", owner, ".blocked")), "successful archive was incorrectly blocked");
+                controller.MainAction();
+                Require(!controller.SavedGamesNeedsReview && store.HasUnreviewedCloudConflict(owner) == false, "review action did not acknowledge the archive");
+                startSync.Invoke(controller, null);
+                Require((int)typeof(GameServicesController).GetField("syncBusy", flags).GetValue(controller), "review action did not queue a fresh retry");
+                Require(File.Exists(store.CloudConflictArchivePath(owner)), "retry removed the recovery archive");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(gameObject);
+                session.Dispose();
                 DeleteIsolatedTestTree(directory);
             }
         }

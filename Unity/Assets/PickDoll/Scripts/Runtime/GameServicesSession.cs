@@ -16,6 +16,8 @@ namespace PickDoll
         public byte[] ObservedPayload;
         public int CloudReceiptCountBeforeSync = -1;
         public bool RequiresReview;
+        // True only when the conflict callback returned a durable local recovery archive.
+        public bool RecoveryArchivePreserved;
         // The bundled SDK does not expose whether a successful read came from server or cache.
         public bool ServerReadConfirmed;
     }

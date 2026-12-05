@@ -91,6 +91,7 @@ namespace PickDoll
 #if UNITY_ANDROID && !UNITY_EDITOR
             var client = PlayGamesPlatform.Instance.SavedGame;
             string conflictError = null;
+            bool conflictArchivePreserved = false;
             try
             {
                 client.OpenWithManualConflictResolution(CollectionSnapshotName, DataSource.ReadNetworkOnly, true,
@@ -106,6 +107,7 @@ namespace PickDoll
                             // The SDK requires a resolution. Archive both raw branches locally
                             // before selecting metadata and report failure; never claim a merge.
                             string archivePath = preserveConflict != null ? preserveConflict(originalData, unmergedData) : "";
+                            conflictArchivePreserved = !string.IsNullOrEmpty(archivePath);
                             conflictError = !string.IsNullOrEmpty(archivePath)
                                 ? "Saved Games returned an incompatible conflict. A local recovery copy was preserved before the SDK kept its original branch. Review is required before retrying."
                                 : "Saved Games conflict payloads were incompatible and the local recovery archive failed; local collection remains unchanged. Do not retry until reviewed.";
@@ -117,7 +119,7 @@ namespace PickDoll
                         if (status != SavedGameRequestStatus.Success || metadata == null)
                         { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "Saved Games open failed: " + status }); return; }
                         if (conflictError != null)
-                        { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = conflictError, RequiresReview = true }); return; }
+                        { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = conflictError, RequiresReview = true, RecoveryArchivePreserved = conflictArchivePreserved }); return; }
                         client.ReadBinaryData(metadata, (readStatus, bytes) =>
                         {
                             if (readStatus != SavedGameRequestStatus.Success)
