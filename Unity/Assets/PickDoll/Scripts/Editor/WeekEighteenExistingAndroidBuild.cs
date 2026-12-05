@@ -18,7 +18,7 @@ namespace PickDoll.Editor
         const string OutputArgument = "--pickdoll-week18-output=";
         const string OutputFileName = "PickDoll-week18.apk";
         const string ReportFileName = "build-report.txt";
-        const string LockFileName = ".pickdoll-week18-build.lock";
+        const string ClaimSuffix = ".pickdoll-week18-build.claim";
 
         public static void BuildExistingAndroid()
         {
@@ -26,20 +26,16 @@ namespace PickDoll.Editor
                 throw new BuildFailedException("This entry point requires Unity batch mode.");
 
             string outputRoot = null;
-            string lockPath = null;
+            FileStream outputClaim = null;
+            bool ownsOutputClaim = false;
             bool outputRootPrepared = false;
             int exitCode = 1;
             try
             {
                 string outputPath = ResolveOutputPath();
                 outputRoot = Path.GetDirectoryName(outputPath);
-                if (Directory.Exists(outputRoot) || File.Exists(outputRoot))
-                    throw new BuildFailedException("The GUID-named output root must be new and must not already exist.");
-                Directory.CreateDirectory(outputRoot);
-                RejectReparsePoint(outputRoot);
-
-                lockPath = Path.Combine(outputRoot, LockFileName);
-                using (new FileStream(lockPath, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
+                outputClaim = ClaimAndCreateOutputRoot(outputRoot);
+                ownsOutputClaim = true;
                 outputRootPrepared = true;
                 if (File.Exists(outputPath) || Directory.Exists(outputPath))
                     throw new BuildFailedException("Refusing to overwrite the requested Android APK.");
@@ -85,11 +81,12 @@ namespace PickDoll.Editor
             }
             finally
             {
-                if (!string.IsNullOrEmpty(lockPath))
+                if (ownsOutputClaim && outputClaim != null)
                 {
-                    try { if (File.Exists(lockPath)) File.Delete(lockPath); }
+                    try { outputClaim.Dispose(); }
                     catch (IOException exception) { Debug.LogException(exception); }
                     catch (UnauthorizedAccessException exception) { Debug.LogException(exception); }
+                    ownsOutputClaim = false;
                 }
             }
 
@@ -128,6 +125,29 @@ namespace PickDoll.Editor
             var info = new DirectoryInfo(directory);
             if (!info.Exists || (info.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new BuildFailedException("The output root must be a real directory, not a link or junction.");
+        }
+
+        static FileStream ClaimAndCreateOutputRoot(string outputRoot)
+        {
+            // CreateNew atomically reserves this GUID root among concurrent entry runs.
+            // DeleteOnClose releases only the handle this invocation actually acquired.
+            var claim = new FileStream(outputRoot + ClaimSuffix, FileMode.CreateNew, FileAccess.ReadWrite,
+                FileShare.None, 4096, FileOptions.DeleteOnClose);
+            try
+            {
+                if (Directory.Exists(outputRoot) || File.Exists(outputRoot))
+                    throw new BuildFailedException("The GUID-named output root appeared before this build acquired it.");
+                Directory.CreateDirectory(outputRoot);
+                if (Directory.EnumerateFileSystemEntries(outputRoot).Any())
+                    throw new BuildFailedException("The GUID-named output root was populated during acquisition.");
+                RejectReparsePoint(outputRoot);
+                return claim;
+            }
+            catch
+            {
+                claim.Dispose();
+                throw;
+            }
         }
 
         static string ValidateInputs(string projectRoot)
