@@ -11,31 +11,39 @@ namespace PickDoll
     // a fresh slot; normal automatic account sync never invokes this entry point.
     public static class WeekEighteenSavedGamesProbe
     {
-        public enum DirectIntentDecision { None, Observe, Reject }
+        public enum DirectIntentDecision { None, Observe, LiveWrite, LiveRead, Reject }
         const string ArgumentPrefix = "--pickdoll-week18-savedgames-probe=";
         const string SlotPrefix = "pickdoll_week18_test_";
         static readonly string[] args = Environment.GetCommandLineArgs();
         public const string IntentMarkerExtra = "pickdoll.week18.probe.request";
         public const string IntentPayloadExtra = "pickdoll.week18.probe.data";
+        public const string IntentLiveExtra = "pickdoll.week18.probe.live";
         static readonly bool commandLineRequested = args.Any(a => a.StartsWith(ArgumentPrefix, StringComparison.Ordinal));
         static bool intentInitialized;
+        static bool intentDecisionResolved;
+        static DirectIntentDecision candidateDecision, intentDecision;
         static bool intentMarkerPresent;
         static bool intentMarkerValue;
         static bool intentPayloadPresent;
+        static bool intentLivePresent;
+        static bool intentLiveValue;
         static bool intentInputObserved;
         static bool intentInspectionFailed;
-        static bool intentRequestAccepted;
-        static bool suppressSceneStartup;
         static string intentOperation = "", intentSlot = "";
-        public static bool Requested => commandLineRequested || suppressSceneStartup;
-        public static bool SuppressSceneStartup => suppressSceneStartup;
-        public static bool DirectIntentRequest => suppressSceneStartup;
+        static DirectIntentDecision CurrentDecision => intentDecisionResolved ? intentDecision : candidateDecision;
+        public static bool IsolationRequested => commandLineRequested || CurrentDecision != DirectIntentDecision.None;
+        public static bool Requested => IsolationRequested;
+        public static bool SuppressSceneStartup => SuppressesSceneFor(CurrentDecision);
+        public static bool DirectIntentRequest => intentInputObserved || intentInspectionFailed;
+        public static DirectIntentDecision ResolvedIntentDecision => CurrentDecision;
         public static string ProbeDirectory => Path.Combine(WeekSeventeenCheckIsolation.Root, "savedgames-probe");
 
         public static bool TryGetRequest(out string operation, out string slot, out string nonce)
         {
-            if (intentRequestAccepted)
+            if (DirectIntentRequest)
             {
+                if (!intentDecisionResolved || (CurrentDecision != DirectIntentDecision.LiveWrite && CurrentDecision != DirectIntentDecision.LiveRead))
+                { operation = slot = nonce = ""; return false; }
                 operation = intentOperation; slot = intentSlot; nonce = "";
                 return true;
             }
@@ -58,79 +66,133 @@ namespace PickDoll
                 {
                     bool hasMarker = intent.Call<bool>("hasExtra", IntentMarkerExtra);
                     bool hasPayload = intent.Call<bool>("hasExtra", IntentPayloadExtra);
+                    bool hasLive = intent.Call<bool>("hasExtra", IntentLiveExtra);
                     intentMarkerPresent = hasMarker;
                     intentPayloadPresent = hasPayload;
-                    intentInputObserved = hasMarker || hasPayload;
+                    intentLivePresent = hasLive;
+                    intentInputObserved = hasMarker || hasPayload || hasLive;
                     bool marker = hasMarker && intent.Call<bool>("getBooleanExtra", IntentMarkerExtra, false);
                     intentMarkerValue = marker;
+                    bool live = hasLive && intent.Call<bool>("getBooleanExtra", IntentLiveExtra, false);
+                    intentLiveValue = live;
                     string payload = hasPayload ? intent.Call<string>("getStringExtra", IntentPayloadExtra) : null;
-                    var decision = ResolveDirectIntentRequest(hasMarker, marker, hasPayload, payload, true, out intentOperation, out intentSlot);
-                    suppressSceneStartup = decision != DirectIntentDecision.None;
-                    intentRequestAccepted = decision == DirectIntentDecision.Observe;
+                    candidateDecision = ResolveDirectIntentRequest(hasMarker, marker, hasPayload, payload,
+                        hasLive, live, true, commandLineRequested, true, out intentOperation, out intentSlot);
                 }
             }
             catch
             {
                 // If a Development Android launch cannot be inspected safely, fail closed.
                 intentInspectionFailed = true;
-                suppressSceneStartup = true;
+                candidateDecision = DirectIntentDecision.Reject;
             }
 #endif
         }
 
         public static DirectIntentDecision ResolveDirectIntentRequest(bool hasMarker, bool markerValue,
-            bool hasPayload, string payload, bool developmentBuild, out string operation, out string slot)
+            bool hasPayload, string payload, bool hasLive, bool liveValue, bool developmentBuild,
+            bool commandLineProbePresent, bool valueTypesValid, out string operation, out string slot)
         {
             operation = slot = "";
             if (!developmentBuild) return DirectIntentDecision.None;
-            if (!hasMarker && !hasPayload) return DirectIntentDecision.None;
-            if (!hasMarker || !markerValue || !hasPayload || !TryParsePayload(payload, true, out operation, out slot) || operation != "observe")
+            if (!hasMarker && !hasPayload && !hasLive) return DirectIntentDecision.None;
+            if (!valueTypesValid || commandLineProbePresent || !hasMarker || !markerValue || !hasPayload ||
+                !TryParsePayload(payload, true, out operation, out slot))
                 return DirectIntentDecision.Reject;
-            return DirectIntentDecision.Observe;
+            if (operation == "observe")
+                return liveValue ? DirectIntentDecision.Reject : DirectIntentDecision.Observe;
+            if (!hasLive || !liveValue) return DirectIntentDecision.Reject;
+            if (operation == "write") return DirectIntentDecision.LiveWrite;
+            if (operation == "read") return DirectIntentDecision.LiveRead;
+            return DirectIntentDecision.Reject;
         }
 
-        public static bool ProcessDirectIntentObserver()
+        public static DirectIntentDecision ApplyPreflightResult(DirectIntentDecision candidate, bool succeeded)
         {
-            if (!intentMarkerPresent) return false;
-            bool success = false;
+            if (candidate == DirectIntentDecision.None || succeeded) return candidate;
+            return DirectIntentDecision.Reject;
+        }
+
+        public static bool SuppressesSceneFor(DirectIntentDecision decision) =>
+            decision == DirectIntentDecision.Observe || decision == DirectIntentDecision.Reject;
+
+        // Runs once before scene Awake/Start. Valid live requests continue only after
+        // a fresh isolated root and create-new report have proved local write access.
+        public static bool PrepareDirectIntentRequest()
+        {
+            InitializeDirectIntentRequest();
+            if (intentDecisionResolved) return SuppressSceneStartup;
+            var candidate = CurrentDecision;
+            if (candidate == DirectIntentDecision.None)
+            {
+                intentDecision = DirectIntentDecision.None;
+                intentDecisionResolved = true;
+                return false;
+            }
+            bool preflightSucceeded = false;
+            string pendingPath = "";
             try
             {
                 string root = Path.GetFullPath(WeekSeventeenCheckIsolation.Root);
                 string temp = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
                 if (!root.StartsWith(temp, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Isolation root escaped temporary storage.");
                 Directory.CreateDirectory(root);
-                string markerPath = Path.Combine(root, "week18-probe-observer-" + Guid.NewGuid().ToString("N") + ".txt");
-                using (var stream = new FileStream(markerPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                string reportId = Guid.NewGuid().ToString("N");
+                pendingPath = Path.Combine(root, "week18-probe-preflight-" + reportId + ".pending");
+                string markerPath = Path.Combine(root, "week18-probe-preflight-" + reportId + ".txt");
+                using (var stream = new FileStream(pendingPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
                 {
-                    success = intentRequestAccepted;
-                    writer.WriteLine("status=" + (success ? "observed" : "rejected"));
-                    writer.WriteLine("request_received=" + (intentInputObserved ? "true" : "false"));
-                    writer.WriteLine("request_marker_present=" + (intentMarkerPresent ? "true" : "false"));
-                    writer.WriteLine("request_marker_value=" + (intentMarkerValue ? "true" : "false"));
-                    writer.WriteLine("request_payload_present=" + (intentPayloadPresent ? "true" : "false"));
+                    writer.WriteLine("status=" + PreflightStatus(candidate));
+                    writer.WriteLine("request_received=" + BoolOrUnknown(intentInputObserved));
+                    writer.WriteLine("request_marker_present=" + (intentInspectionFailed ? "unknown" : BoolOrUnknown(intentMarkerPresent)));
+                    writer.WriteLine("request_marker_value=" + (intentInspectionFailed ? "unknown" : BoolOrUnknown(intentMarkerValue)));
+                    writer.WriteLine("request_payload_present=" + (intentInspectionFailed ? "unknown" : BoolOrUnknown(intentPayloadPresent)));
+                    writer.WriteLine("request_live_present=" + (intentInspectionFailed ? "unknown" : BoolOrUnknown(intentLivePresent)));
+                    writer.WriteLine("request_live_value=" + (intentInspectionFailed ? "unknown" : BoolOrUnknown(intentLiveValue)));
                     writer.WriteLine("intent_inspection_succeeded=" + (!intentInspectionFailed ? "true" : "false"));
-                    writer.WriteLine("request_accepted=" + (intentRequestAccepted ? "true" : "false"));
-                    if (intentRequestAccepted)
+                    writer.WriteLine("request_accepted=" + (candidate == DirectIntentDecision.Observe || candidate == DirectIntentDecision.LiveWrite || candidate == DirectIntentDecision.LiveRead ? "true" : "false"));
+                    if (candidate == DirectIntentDecision.Observe || candidate == DirectIntentDecision.LiveWrite || candidate == DirectIntentDecision.LiveRead)
                     {
                         writer.WriteLine("operation=" + intentOperation);
                         writer.WriteLine("slot=" + intentSlot);
                     }
                     writer.WriteLine("isolated_root_created=true");
-                    writer.WriteLine("isolated_write_succeeded=true");
-                    writer.WriteLine("auth_started=false");
-                    writer.WriteLine("sdk_called=false");
+                    writer.WriteLine("preflight_write_succeeded=true");
+                    writer.WriteLine("auth_started_at_preflight=false");
+                    writer.WriteLine("sdk_called_at_preflight=false");
+                    writer.Flush();
+                    stream.Flush();
                 }
-                Debug.Log("PICKDOLL_WEEK18_PROBE_OBSERVER_REPORT " + markerPath);
+                File.Move(pendingPath, markerPath);
+                pendingPath = "";
+                preflightSucceeded = true;
+                Debug.Log("PICKDOLL_WEEK18_PROBE_PREFLIGHT_REPORT " + markerPath);
             }
             catch (Exception e)
             {
-                Debug.LogWarning("PICKDOLL_WEEK18_PROBE_OBSERVER_FAILED " + e.GetType().Name);
-                success = false;
+                // The warning is a type-only failure marker; never log an exception dump or payload.
+                if (!string.IsNullOrEmpty(pendingPath))
+                {
+                    try { if (File.Exists(pendingPath)) File.Delete(pendingPath); }
+                    catch { }
+                }
+                Debug.LogWarning("PICKDOLL_WEEK18_PROBE_PREFLIGHT_FAILED " + e.GetType().Name);
             }
-            suppressSceneStartup = true;
-            return success;
+            intentDecision = ApplyPreflightResult(candidate, preflightSucceeded);
+            intentDecisionResolved = true;
+            return SuppressSceneStartup;
         }
+
+        static string PreflightStatus(DirectIntentDecision decision)
+        {
+            if (decision == DirectIntentDecision.Observe) return "observe_ready_to_exit";
+            if (decision == DirectIntentDecision.LiveWrite) return "live_write_preflight_ready";
+            if (decision == DirectIntentDecision.LiveRead) return "live_read_preflight_ready";
+            return intentInspectionFailed ? "rejected_intent_inspection_failed" : "rejected_request";
+        }
+
+        static string BoolOrUnknown(bool value) => intentInspectionFailed ? "unknown" : value ? "true" : "false";
 
         static bool Parse(out string operation, out string slot, out string nonce)
         {
@@ -161,7 +223,10 @@ namespace PickDoll
 
         static string EnsureProbeDirectory()
         {
-            if (!WeekEighteenSavedGamesProbe.Requested || !WeekSeventeenCheckIsolation.Requested || WeekEighteenSavedGamesProbe.SuppressSceneStartup)
+            bool liveIntent = CurrentDecision == DirectIntentDecision.LiveWrite || CurrentDecision == DirectIntentDecision.LiveRead;
+            if (!WeekEighteenSavedGamesProbe.Requested || !WeekSeventeenCheckIsolation.Requested ||
+                !intentDecisionResolved || WeekEighteenSavedGamesProbe.SuppressSceneStartup ||
+                (WeekEighteenSavedGamesProbe.DirectIntentRequest && !liveIntent))
                 throw new InvalidOperationException("Saved Games probe output is only available in an isolated opt-in run.");
             Directory.CreateDirectory(ProbeDirectory);
             WeekSeventeenCheckIsolation.RequireIsolatedPath(ProbeDirectory, "Saved Games probe output");

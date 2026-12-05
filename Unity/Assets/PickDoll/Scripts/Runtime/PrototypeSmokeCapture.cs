@@ -13,7 +13,7 @@ namespace PickDoll
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Activate()
         {
-            if (WeekSeventeenCheckIsolation.SuppressSceneStartup) return;
+            if (WeekEighteenSavedGamesProbe.DirectIntentRequest) return;
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"--pickdoll-smoke")>=0)
                 new GameObject("Build Smoke Check").AddComponent<PrototypeSmokeCapture>();
         }

@@ -45,7 +45,7 @@ namespace PickDoll
         { if (type == LogType.Exception || type == LogType.Assert || type == LogType.Error) Measurements.exceptions++; }
         void LateUpdate()
         {
-            if (disabled || paused || !focused || Time.realtimeSinceStartupAsDouble < warmup) return;
+            if (!started || WeekSeventeenCheckIsolation.SuppressSceneStartup || disabled || paused || !focused || Time.realtimeSinceStartupAsDouble < warmup) return;
             float dt = Time.unscaledDeltaTime; if (dt <= 0) return;
             var m = Measurements; m.frames++; m.activeSeconds += dt; m.maxMs = Mathf.Max(m.maxMs, dt * 1000);
             histogram[Mathf.Clamp((int)(dt * 1000), 0, histogram.Length - 1)]++;
@@ -65,7 +65,7 @@ namespace PickDoll
         }
         public void Flush()
         {
-            if (disabled) return;
+            if (!started || WeekSeventeenCheckIsolation.SuppressSceneStartup || disabled) return;
             try
             {
                 var m = Measurements; m.meanFps = m.activeSeconds > 0 ? m.frames / m.activeSeconds : 0;
@@ -104,13 +104,13 @@ namespace PickDoll
         void Disable(Exception e) { disabled = true; Debug.LogWarning("Performance diagnostics unavailable: " + e.GetType().Name); }
         void OnApplicationPause(bool value)
         {
+            if (!started || WeekSeventeenCheckIsolation.SuppressSceneStartup) return;
             paused = value;
-            if (!started) return;
             if (value) { Measurements.pauses++; Flush(); }
             else { Measurements.resumes++; warmup = Time.realtimeSinceStartupAsDouble + 1; }
         }
-        void OnApplicationFocus(bool value) { focused = value; if (value) warmup = Time.realtimeSinceStartupAsDouble + 1; }
-        void OnApplicationQuit() => Flush();
-        void OnDestroy() { Application.logMessageReceived -= Log; }
+        void OnApplicationFocus(bool value) { if (!started || WeekSeventeenCheckIsolation.SuppressSceneStartup) return; focused = value; if (value) warmup = Time.realtimeSinceStartupAsDouble + 1; }
+        void OnApplicationQuit() { if (started && !WeekSeventeenCheckIsolation.SuppressSceneStartup) Flush(); }
+        void OnDestroy() { if (started) Application.logMessageReceived -= Log; }
     }
 }

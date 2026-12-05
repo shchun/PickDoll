@@ -404,20 +404,61 @@ namespace PickDoll.Checks
             Require(WeekEighteenSavedGamesProbe.TryParsePayload("observe|" + slot, true, out op, out parsedSlot) && op == "observe" && parsedSlot == slot,
                 "valid direct observer payload was rejected");
             Require(!WeekEighteenSavedGamesProbe.TryParsePayload("observe|" + slot, false, out _, out _), "observer operation was accepted on the service command-line path");
-            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(false, false, false, null, true, out _, out _) == WeekEighteenSavedGamesProbe.DirectIntentDecision.None,
+            var none = WeekEighteenSavedGamesProbe.DirectIntentDecision.None;
+            var observe = WeekEighteenSavedGamesProbe.DirectIntentDecision.Observe;
+            var liveWrite = WeekEighteenSavedGamesProbe.DirectIntentDecision.LiveWrite;
+            var liveRead = WeekEighteenSavedGamesProbe.DirectIntentDecision.LiveRead;
+            var reject = WeekEighteenSavedGamesProbe.DirectIntentDecision.Reject;
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(false, false, false, null, false, false, true, false, true, out _, out _) == none,
                 "ordinary Android launch was treated as a probe request");
-            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(false, false, true, "observe|" + slot, true, out _, out _) == WeekEighteenSavedGamesProbe.DirectIntentDecision.Reject,
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot, false, false, false, false, true, out _, out _) == none,
+                "non-Development launch was changed by a direct request extra");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot, false, false, true, false, true, out _, out _) == observe,
+                "valid observer request was rejected without a live flag");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot, true, false, true, false, true, out _, out _) == observe,
+                "valid observer request was rejected with an explicit false live flag");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "write|" + slot, true, true, true, false, true, out _, out _) == liveWrite,
+                "valid explicitly live write request was rejected");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "read|" + slot, true, true, true, false, true, out _, out _) == liveRead,
+                "valid explicitly live read request was rejected");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "write|" + slot, false, false, true, false, true, out _, out _) == reject,
+                "write request without live=true was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "write|" + slot, true, false, true, false, true, out _, out _) == reject,
+                "write request with explicit live=false was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "read|" + slot, true, false, true, false, true, out _, out _) == reject,
+                "read request with explicit live=false was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot, true, true, true, false, true, out _, out _) == reject,
+                "observer request with contradictory live=true was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(false, false, true, "observe|" + slot, false, false, true, false, true, out _, out _) == reject,
                 "payload without an explicit marker was accepted");
-            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, false, true, "observe|" + slot, true, out _, out _) == WeekEighteenSavedGamesProbe.DirectIntentDecision.Reject,
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, false, true, "observe|" + slot, false, false, true, false, true, out _, out _) == reject,
                 "false request marker was accepted");
-            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, false, null, true, out _, out _) == WeekEighteenSavedGamesProbe.DirectIntentDecision.Reject,
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, false, null, false, false, true, false, true, out _, out _) == reject,
                 "marker without payload was accepted");
-            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot + "|extra", true, out _, out _) == WeekEighteenSavedGamesProbe.DirectIntentDecision.Reject,
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot + "|extra", false, false, true, false, true, out _, out _) == reject,
                 "duplicate or unknown payload fields were accepted");
-            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "read|" + slot, true, out _, out _) == WeekEighteenSavedGamesProbe.DirectIntentDecision.Reject,
-                "direct Intent service operation bypassed the observer-only grant");
-            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot, false, out _, out _) == WeekEighteenSavedGamesProbe.DirectIntentDecision.None,
-                "non-Development build behavior was changed by the observer marker");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "unknown|" + slot, true, true, true, false, true, out _, out _) == reject &&
+                WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "read|../collection-v2.json", true, true, true, false, true, out _, out _) == reject,
+                "unknown operation or non-dedicated slot was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "read|" + slot, true, true, true, true, true, out _, out _) == reject,
+                "direct Intent mixed with command-line probe arguments was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "read|" + slot, true, true, true, false, false, out _, out _) == reject,
+                "malformed extra value types were accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(false, false, false, null, true, true, true, false, true, out _, out _) == reject,
+                "live flag without marker and payload was accepted");
+            Require(WeekEighteenSavedGamesProbe.ApplyPreflightResult(liveWrite, false) == reject &&
+                WeekEighteenSavedGamesProbe.ApplyPreflightResult(liveRead, false) == reject &&
+                WeekEighteenSavedGamesProbe.ApplyPreflightResult(observe, false) == reject,
+                "failed root/write preflight did not latch rejection");
+            Require(WeekEighteenSavedGamesProbe.SuppressesSceneFor(WeekEighteenSavedGamesProbe.ApplyPreflightResult(liveWrite, false)),
+                "failed live preflight could fall through to auth startup");
+            Require(WeekEighteenSavedGamesProbe.ApplyPreflightResult(liveWrite, true) == liveWrite &&
+                WeekEighteenSavedGamesProbe.ApplyPreflightResult(liveRead, true) == liveRead,
+                "successful live preflight changed the selected service operation");
+            Require(WeekEighteenSavedGamesProbe.SuppressesSceneFor(observe) && WeekEighteenSavedGamesProbe.SuppressesSceneFor(reject) &&
+                !WeekEighteenSavedGamesProbe.SuppressesSceneFor(liveWrite) && !WeekEighteenSavedGamesProbe.SuppressesSceneFor(liveRead) &&
+                !WeekEighteenSavedGamesProbe.SuppressesSceneFor(none),
+                "scene startup suppression did not match None/Observe/Live/Reject flow");
         }
 
         static void WeekEighteenPathIsolation()

@@ -17,18 +17,15 @@ namespace PickDoll
         static WeekSeventeenCheckIsolation()
         {
             WeekEighteenSavedGamesProbe.InitializeDirectIntentRequest();
-            requested = args.Contains(Argument) || WeekEighteenSavedGamesProbe.Requested;
-            probeRequested = WeekEighteenSavedGamesProbe.Requested;
+            requested = args.Contains(Argument) || WeekEighteenSavedGamesProbe.IsolationRequested;
+            probeRequested = WeekEighteenSavedGamesProbe.IsolationRequested;
             root = CreateRoot();
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void InitializeBeforeSceneAwake()
         {
-            bool hasDirectRequest = WeekEighteenSavedGamesProbe.DirectIntentRequest;
-            if (!hasDirectRequest) return;
-            WeekEighteenSavedGamesProbe.ProcessDirectIntentObserver();
-            Application.Quit();
+            if (WeekEighteenSavedGamesProbe.PrepareDirectIntentRequest()) Application.Quit();
         }
         static string CreateRoot()
         {

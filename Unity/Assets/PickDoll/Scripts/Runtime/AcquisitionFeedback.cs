@@ -42,6 +42,7 @@ namespace PickDoll
         private bool paused;
         private string key="PickDoll.feedback";
         private bool isolatedPreferences;
+        private bool initialized, subscribed;
         public static bool PreferencesAreIsolated => WeekSeventeenCheckIsolation.Requested;
         bool preferenceSound=true, preferenceHaptics=true;
         private Font font;
@@ -69,16 +70,19 @@ namespace PickDoll
             chime=AudioClip.Create("PickDoll original success chime",samples.Length,1,rate,false);chime.SetData(samples,0);
             lamps=new Material[ledStrips.Length];emissions=new Color[lamps.Length];
             for(int i=0;i<lamps.Length;i++){lamps[i]=ledStrips[i].material;emissions[i]=lamps[i].GetColor("_EmissionColor");}
+            initialized=true;
         }
-        private void OnEnable(){receiver.Acquired+=Receive;}
-        private void OnDisable(){receiver.Acquired-=Receive;ResetVisuals();}
-        public void LoadPreferences(){SoundEnabled=isolatedPreferences?preferenceSound:PlayerPrefs.GetInt(key+".sound",1)!=0;HapticsEnabled=isolatedPreferences?preferenceHaptics:PlayerPrefs.GetInt(key+".haptics",1)!=0;RefreshLabels();}
-        public void SetSound(bool enabled){SoundEnabled=enabled;if(isolatedPreferences)preferenceSound=enabled;else{PlayerPrefs.SetInt(key+".sound",enabled?1:0);PlayerPrefs.Save();}if(!enabled&&speaker)speaker.Stop();if(arcade)arcade.SetMuted(!enabled);RefreshLabels();}
-        public void SetHaptics(bool enabled){HapticsEnabled=enabled;if(isolatedPreferences)preferenceHaptics=enabled;else{PlayerPrefs.SetInt(key+".haptics",enabled?1:0);PlayerPrefs.Save();}RefreshLabels();}
+        private void OnEnable(){if(initialized&&!WeekSeventeenCheckIsolation.SuppressSceneStartup)Subscribe();}
+        private void Start(){if(initialized&&!subscribed&&!WeekSeventeenCheckIsolation.SuppressSceneStartup)Subscribe();}
+        private void Subscribe(){if(subscribed||!receiver)return;receiver.Acquired+=Receive;subscribed=true;}
+        private void OnDisable(){if(subscribed&&receiver)receiver.Acquired-=Receive;subscribed=false;if(initialized)ResetVisuals();}
+        public void LoadPreferences(){if(WeekSeventeenCheckIsolation.SuppressSceneStartup)return;SoundEnabled=isolatedPreferences?preferenceSound:PlayerPrefs.GetInt(key+".sound",1)!=0;HapticsEnabled=isolatedPreferences?preferenceHaptics:PlayerPrefs.GetInt(key+".haptics",1)!=0;RefreshLabels();}
+        public void SetSound(bool enabled){if(!initialized||WeekSeventeenCheckIsolation.SuppressSceneStartup)return;SoundEnabled=enabled;if(isolatedPreferences)preferenceSound=enabled;else{PlayerPrefs.SetInt(key+".sound",enabled?1:0);PlayerPrefs.Save();}if(!enabled&&speaker)speaker.Stop();if(arcade)arcade.SetMuted(!enabled);RefreshLabels();}
+        public void SetHaptics(bool enabled){if(!initialized||WeekSeventeenCheckIsolation.SuppressSceneStartup)return;HapticsEnabled=enabled;if(isolatedPreferences)preferenceHaptics=enabled;else{PlayerPrefs.SetInt(key+".haptics",enabled?1:0);PlayerPrefs.Save();}RefreshLabels();}
         private void RefreshLabels(){if(soundLabel)soundLabel.text=SoundEnabled?"SOUND ON":"SOUND OFF";if(hapticsLabel)hapticsLabel.text=HapticsEnabled?"HAPTIC ON":"HAPTIC OFF";}
-        public void Receive(PrizeIdentity prize){if(!prize.Delivered||!seen.Add(prize.Ticket))return;AcceptedCount++;names.Enqueue(prize.displayName);species.Enqueue(prize.SpeciesId);comboCounts.Enqueue(combo?combo.Register(prize):1);}
+        public void Receive(PrizeIdentity prize){if(!initialized||WeekSeventeenCheckIsolation.SuppressSceneStartup||!prize||!prize.Delivered||!seen.Add(prize.Ticket))return;AcceptedCount++;names.Enqueue(prize.displayName);species.Enqueue(prize.SpeciesId);comboCounts.Enqueue(combo?combo.Register(prize):1);}
         private void Update(){
-            if(paused)return;
+            if(!initialized||WeekSeventeenCheckIsolation.SuppressSceneStartup||paused)return;
             if(arcadeStyle){toast.anchoredPosition=new Vector2(0,(safeArea.rect.height+(gameView?gameView.controlsHeight:440))/2);toast.sizeDelta=new Vector2(Mathf.Min(740,safeArea.rect.width-40),350);}
             float duration=arcadeStyle?(restockCard?1.4f:Mathf.Max(1.1f,SoundEnabled?acquisitionSoundDuration:0)):celebration?1.85f:1.15f;
             if(age>=duration&&names.Count>0){restockCard=false;CurrentName=names.Dequeue();title.text=CurrentName;int chain=comboCounts.Dequeue();banner.text=chain>1?$"{chain} COMBO! +1":celebration?"YOU GOT IT! +1":"GOT IT! +1";DrawFace(species.Dequeue());age=0;pulse=.65f;PresentedCount++;toast.gameObject.SetActive(true);if(arcadeStyle&&arcade){var clip=arcade.AcquisitionClip(chain);acquisitionSoundDuration=clip?clip.length+.05f:0;arcade.PlayAcquisition(chain);}else if(SoundEnabled)speaker.PlayOneShot(chime);if(HapticsEnabled)Vibrate();}
@@ -87,7 +91,7 @@ namespace PickDoll
             for(int i=0;i<lamps.Length;i++)lamps[i].SetColor("_EmissionColor",emissions[i]*(1+.55f*pulse/.65f));
             if(Visible){group.alpha=Mathf.Min(Mathf.Clamp01(age/.12f),Mathf.Clamp01((duration-age)/.18f));toast.localScale=Vector3.one*Mathf.Lerp(.84f,1,Mathf.Clamp01(age/.18f));if(celebration){face.localRotation=Quaternion.Euler(0,0,Mathf.Sin(age*12)*8*Mathf.Exp(-age*2));for(int i=0;i<sparks.Length;i++){float a=i*Mathf.PI*2/sparks.Length;float radius=Mathf.Lerp(70,320,Mathf.Clamp01(age/.7f));sparks[i].anchoredPosition=new Vector2(Mathf.Cos(a)*radius,Mathf.Sin(a)*radius*.7f);sparks[i].localScale=Vector3.one*Mathf.Clamp01((duration-age)/.5f);}}if(age>=duration)toast.gameObject.SetActive(false);}
         }
-        public void ShowRestock(){restockCard=true;RestockPresentations++;CurrentName="New plushies";banner.text="NEW PLUSHIES!";title.text="7 fresh toys — ready to play";DrawMascot();age=0;pulse=.65f;toast.gameObject.SetActive(true);if(arcade)arcade.PlayRefill();}
+        public void ShowRestock(){if(!initialized||WeekSeventeenCheckIsolation.SuppressSceneStartup)return;restockCard=true;RestockPresentations++;CurrentName="New plushies";banner.text="NEW PLUSHIES!";title.text="7 fresh toys — ready to play";DrawMascot();age=0;pulse=.65f;toast.gameObject.SetActive(true);if(arcade)arcade.PlayRefill();}
         private void DrawFace(string id){
             if(celebration){DrawMascot();return;}
             foreach(Transform child in face)Destroy(child.gameObject);
@@ -114,7 +118,7 @@ namespace PickDoll
             Label("w",face,new Vector2(0,-26),new Vector2(25,24),21,ink);
         }
         private void ResetVisuals(){if(toast)toast.gameObject.SetActive(false);if(counter)counter.localScale=Vector3.one;if(speaker)speaker.Stop();age=3;pulse=0;if(lamps!=null)for(int i=0;i<lamps.Length;i++)if(lamps[i])lamps[i].SetColor("_EmissionColor",emissions[i]);}
-        private void OnApplicationPause(bool value){paused=value;if(value)ResetVisuals();}
+        private void OnApplicationPause(bool value){if(!initialized||WeekSeventeenCheckIsolation.SuppressSceneStartup)return;paused=value;if(value)ResetVisuals();}
         private void OnDestroy(){if(chime)Destroy(chime);if(lamps!=null)foreach(var lamp in lamps)if(lamp)Destroy(lamp);}
         private void Vibrate(){
 #if UNITY_ANDROID && !UNITY_EDITOR

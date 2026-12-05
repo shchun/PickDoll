@@ -13,7 +13,7 @@ namespace PickDoll
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Activate()
         {
-            if(WeekSeventeenCheckIsolation.SuppressSceneStartup)return;
+            if(WeekEighteenSavedGamesProbe.DirectIntentRequest)return;
             if(!Environment.GetCommandLineArgs().Contains("--pickdoll-week03-test"))return;
             Application.runInBackground=true;new GameObject("Week03 Runtime Checks").AddComponent<WeekThreeSmoke>();
         }
