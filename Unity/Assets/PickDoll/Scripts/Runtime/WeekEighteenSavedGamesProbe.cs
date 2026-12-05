@@ -12,6 +12,7 @@ namespace PickDoll
     public static class WeekEighteenSavedGamesProbe
     {
         public enum DirectIntentDecision { None, Observe, LiveWrite, LiveRead, Reject }
+        public enum IntentExtraValueType { Missing, Boolean, String, Other }
         const string ArgumentPrefix = "--pickdoll-week18-savedgames-probe=";
         const string SlotPrefix = "pickdoll_week18_test_";
         static readonly string[] args = Environment.GetCommandLineArgs();
@@ -29,6 +30,7 @@ namespace PickDoll
         static bool intentLiveValue;
         static bool intentInputObserved;
         static bool intentInspectionFailed;
+        static bool intentExtraTypesValid = true;
         static string intentOperation = "", intentSlot = "";
         static DirectIntentDecision CurrentDecision => intentDecisionResolved ? intentDecision : candidateDecision;
         public static bool IsolationRequested => commandLineRequested || CurrentDecision != DirectIntentDecision.None;
@@ -63,21 +65,27 @@ namespace PickDoll
                 using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
                 using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
                 using (var intent = activity.Call<AndroidJavaObject>("getIntent"))
+                using (var extras = intent.Call<AndroidJavaObject>("getExtras"))
                 {
-                    bool hasMarker = intent.Call<bool>("hasExtra", IntentMarkerExtra);
-                    bool hasPayload = intent.Call<bool>("hasExtra", IntentPayloadExtra);
-                    bool hasLive = intent.Call<bool>("hasExtra", IntentLiveExtra);
-                    intentMarkerPresent = hasMarker;
-                    intentPayloadPresent = hasPayload;
-                    intentLivePresent = hasLive;
-                    intentInputObserved = hasMarker || hasPayload || hasLive;
-                    bool marker = hasMarker && intent.Call<bool>("getBooleanExtra", IntentMarkerExtra, false);
-                    intentMarkerValue = marker;
-                    bool live = hasLive && intent.Call<bool>("getBooleanExtra", IntentLiveExtra, false);
-                    intentLiveValue = live;
-                    string payload = hasPayload ? intent.Call<string>("getStringExtra", IntentPayloadExtra) : null;
-                    candidateDecision = ResolveDirectIntentRequest(hasMarker, marker, hasPayload, payload,
-                        hasLive, live, true, commandLineRequested, true, out intentOperation, out intentSlot);
+                    bool hasMarker, hasPayload, hasLive;
+                    IntentExtraValueType markerType, payloadType, liveType;
+                    using (var markerBox = ReadBundleValue(extras, IntentMarkerExtra, out hasMarker, out markerType))
+                    using (var payloadBox = ReadBundleValue(extras, IntentPayloadExtra, out hasPayload, out payloadType))
+                    using (var liveBox = ReadBundleValue(extras, IntentLiveExtra, out hasLive, out liveType))
+                    {
+                        intentMarkerPresent = hasMarker;
+                        intentPayloadPresent = hasPayload;
+                        intentLivePresent = hasLive;
+                        intentInputObserved = hasMarker || hasPayload || hasLive;
+                        bool marker = markerType == IntentExtraValueType.Boolean && markerBox.Call<bool>("booleanValue");
+                        intentMarkerValue = marker;
+                        bool live = liveType == IntentExtraValueType.Boolean && liveBox.Call<bool>("booleanValue");
+                        intentLiveValue = live;
+                        string payload = payloadType == IntentExtraValueType.String ? payloadBox.Call<string>("toString") : null;
+                        intentExtraTypesValid = AreDirectIntentExtraTypesValid(markerType, payloadType, liveType);
+                        candidateDecision = ResolveDirectIntentRequest(hasMarker, marker, hasPayload, payload,
+                            hasLive, live, true, commandLineRequested, intentExtraTypesValid, out intentOperation, out intentSlot);
+                    }
                 }
             }
             catch
@@ -87,6 +95,47 @@ namespace PickDoll
                 candidateDecision = DirectIntentDecision.Reject;
             }
 #endif
+        }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        static AndroidJavaObject ReadBundleValue(AndroidJavaObject extras, string key,
+            out bool present, out IntentExtraValueType valueType)
+        {
+            present = extras != null && extras.Call<bool>("containsKey", key);
+            valueType = IntentExtraValueType.Missing;
+            if (!present) return null;
+            var boxed = extras.Call<AndroidJavaObject>("get", key);
+            if (boxed == null) { valueType = IntentExtraValueType.Other; return null; }
+            try
+            {
+                using (var boxedClass = boxed.Call<AndroidJavaObject>("getClass"))
+                {
+                    string className = boxedClass.Call<string>("getName");
+                    valueType = ClassifyIntentExtraValueType(className);
+                }
+                return boxed;
+            }
+            catch
+            {
+                boxed.Dispose();
+                throw;
+            }
+        }
+#endif
+
+        public static IntentExtraValueType ClassifyIntentExtraValueType(string className)
+        {
+            if (className == "java.lang.Boolean") return IntentExtraValueType.Boolean;
+            if (className == "java.lang.String") return IntentExtraValueType.String;
+            return IntentExtraValueType.Other;
+        }
+
+        public static bool AreDirectIntentExtraTypesValid(IntentExtraValueType marker,
+            IntentExtraValueType payload, IntentExtraValueType live)
+        {
+            return (marker == IntentExtraValueType.Missing || marker == IntentExtraValueType.Boolean) &&
+                (payload == IntentExtraValueType.Missing || payload == IntentExtraValueType.String) &&
+                (live == IntentExtraValueType.Missing || live == IntentExtraValueType.Boolean);
         }
 
         public static DirectIntentDecision ResolveDirectIntentRequest(bool hasMarker, bool markerValue,
@@ -150,6 +199,7 @@ namespace PickDoll
                     writer.WriteLine("request_payload_present=" + (intentInspectionFailed ? "unknown" : BoolOrUnknown(intentPayloadPresent)));
                     writer.WriteLine("request_live_present=" + (intentInspectionFailed ? "unknown" : BoolOrUnknown(intentLivePresent)));
                     writer.WriteLine("request_live_value=" + (intentInspectionFailed ? "unknown" : BoolOrUnknown(intentLiveValue)));
+                    writer.WriteLine("request_extra_types_valid=" + (intentInspectionFailed ? "unknown" : BoolOrUnknown(intentExtraTypesValid)));
                     writer.WriteLine("intent_inspection_succeeded=" + (!intentInspectionFailed ? "true" : "false"));
                     writer.WriteLine("request_accepted=" + (candidate == DirectIntentDecision.Observe || candidate == DirectIntentDecision.LiveWrite || candidate == DirectIntentDecision.LiveRead ? "true" : "false"));
                     if (candidate == DirectIntentDecision.Observe || candidate == DirectIntentDecision.LiveWrite || candidate == DirectIntentDecision.LiveRead)

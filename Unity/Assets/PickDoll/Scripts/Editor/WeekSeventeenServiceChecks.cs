@@ -409,6 +409,32 @@ namespace PickDoll.Checks
             var liveWrite = WeekEighteenSavedGamesProbe.DirectIntentDecision.LiveWrite;
             var liveRead = WeekEighteenSavedGamesProbe.DirectIntentDecision.LiveRead;
             var reject = WeekEighteenSavedGamesProbe.DirectIntentDecision.Reject;
+            var missingType = WeekEighteenSavedGamesProbe.IntentExtraValueType.Missing;
+            var booleanType = WeekEighteenSavedGamesProbe.IntentExtraValueType.Boolean;
+            var stringType = WeekEighteenSavedGamesProbe.IntentExtraValueType.String;
+            var otherType = WeekEighteenSavedGamesProbe.IntentExtraValueType.Other;
+            Require(WeekEighteenSavedGamesProbe.ClassifyIntentExtraValueType("java.lang.Boolean") == booleanType &&
+                WeekEighteenSavedGamesProbe.ClassifyIntentExtraValueType("java.lang.String") == stringType &&
+                WeekEighteenSavedGamesProbe.ClassifyIntentExtraValueType("java.lang.Integer") == otherType &&
+                WeekEighteenSavedGamesProbe.ClassifyIntentExtraValueType(null) == otherType,
+                "boxed Java class names were not classified exactly");
+            Require(WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(missingType, missingType, missingType),
+                "ordinary launch with no probe extras failed boxed-type validation");
+            Require(WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(booleanType, stringType, missingType) &&
+                WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(booleanType, stringType, booleanType),
+                "valid marker/data types or an optional typed live flag were rejected");
+            Require(!WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(stringType, stringType, missingType) &&
+                !WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(booleanType, booleanType, missingType) &&
+                !WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(booleanType, stringType, stringType) &&
+                !WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(booleanType, stringType, otherType),
+                "wrong boxed type for marker, data, or live was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot, false, false, true, false,
+                    WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(stringType, stringType, missingType), out _, out _) == reject &&
+                WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, null, false, false, true, false,
+                    WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(booleanType, booleanType, missingType), out _, out _) == reject &&
+                WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "write|" + slot, true, true, true, false,
+                    WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(booleanType, stringType, stringType), out _, out _) == reject,
+                "runtime extra-type validation result did not reject each wrong boxed type");
             Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(false, false, false, null, false, false, true, false, true, out _, out _) == none,
                 "ordinary Android launch was treated as a probe request");
             Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot, false, false, false, false, true, out _, out _) == none,
