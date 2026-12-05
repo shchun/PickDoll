@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 
 namespace PickDoll.Checks
 {
@@ -267,6 +268,7 @@ namespace PickDoll.Checks
             });
 #if UNITY_EDITOR
             Case("legacy_v1_primary_and_backup_remain_byte_identical", LegacyStore);
+            Case("week18_migration_owner_separation_and_receipt_union", WeekEighteenCollection);
 #endif
         }
 
@@ -278,18 +280,63 @@ namespace PickDoll.Checks
             return failures == 0 ? 0 : 1;
         }
 #if UNITY_EDITOR
+        static void WeekEighteenCollection()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "PickDoll-Week18-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            string legacyPath = Path.Combine(directory, "collection-v1.json");
+            string currentPath = Path.Combine(directory, "collection-v2.json");
+            File.WriteAllText(legacyPath, "{\"version\":1,\"receipts\":[{\"ticket\":\"legacy-a\",\"species\":\"rabbit\"},{\"ticket\":\"legacy-b\",\"species\":\"bear\"}]}");
+            File.Copy(legacyPath, legacyPath + ".bak");
+            var primary = File.ReadAllBytes(legacyPath); var backup = File.ReadAllBytes(legacyPath + ".bak");
+            try
+            {
+                var store = new CollectionStore(currentPath);
+                Require(store.Total == 2 && store.CountFor("rabbit") == 1 && store.CountFor("bear") == 1, "legacy records did not migrate intact");
+                Require(primary.SequenceEqual(File.ReadAllBytes(legacyPath)) && backup.SequenceEqual(File.ReadAllBytes(legacyPath + ".bak")), "migration modified version 1 source or backup");
+                var ownerA = CollectionStore.AccountOwnerKey("account-A"); var ownerB = CollectionStore.AccountOwnerKey("account-B");
+                Require(ownerA.Length == 64 && ownerA != "account-A" && ownerA != ownerB, "account namespaces are invalid");
+                Require(store.SetActiveOwner(ownerA) && store.Total == 0, "new account did not start in a separate bucket");
+                Require(store.Commit("account-a", "cat", out var added) && added, "account receipt did not commit");
+                Require(store.MergeGuestIntoActive(out var merged) && merged == 2 && store.Total == 3, "guest merge lost or duplicated receipts");
+                Require(store.MergeGuestIntoActive(out merged) && merged == 0 && store.Total == 3, "repeated guest link was not idempotent");
+                string cloud = "{\"schema\":1,\"receipts\":[{\"ticket\":\"remote-a\",\"species\":\"bear\"},{\"ticket\":\"account-a\",\"species\":\"cat\"}]}";
+                Require(store.MergeCloudSnapshot(cloud, out var cloudAdded) && cloudAdded == 1 && store.Total == 4, "cloud union did not preserve unique receipts");
+                Require(store.SetActiveOwner(ownerB) && store.Total == 0, "second account inherited the first account records");
+                store.SetGuestActive();
+                Require(store.Total == 2, "guest bucket was not preserved after account linking");
+                var reopened = new CollectionStore(currentPath);
+                Require(reopened.Total == 2 && reopened.SetActiveOwner(ownerA) && reopened.Total == 4, "owner records did not survive reopening");
+                Require(!reopened.MergeCloudSnapshot("{\"schema\":1,\"receipts\":[{\"ticket\":\"account-a\",\"species\":\"rabbit\"}]}", out _) && reopened.Total == 4, "ticket/species conflict mutated local progress");
+                byte[] conflictA = Encoding.UTF8.GetBytes("{\"schema\":1,\"receipts\":[{\"ticket\":\"same\",\"species\":\"rabbit\"}]}");
+                byte[] conflictB = Encoding.UTF8.GetBytes("{\"schema\":1,\"receipts\":[{\"ticket\":\"same\",\"species\":\"bear\"}]}");
+                Require(!CollectionStore.TryMergeCloudSnapshots(conflictA, conflictB, out _), "ticket/species conflict was not rejected");
+                var archive = reopened.PreserveCloudConflict(ownerA, conflictA, conflictB);
+                Require(File.Exists(archive) && !File.ReadAllText(archive).Contains("account-A"), "raw cloud conflict was not preserved without the provider ID");
+                Require(reopened.CloudConflictArchivePath(ownerA) == archive, "recovery archive was not discoverable to block automatic retry");
+                string probe = CollectionStore.CreateProbeCloudSnapshot("00112233445566778899aabbccddeeff");
+                Require(CollectionStore.ProbeCloudSnapshotMatches(Encoding.UTF8.GetBytes(probe), "00112233445566778899aabbccddeeff"), "synthetic probe nonce was not preserved");
+            }
+            finally
+            {
+                foreach (var file in Directory.GetFiles(directory)) File.Delete(file);
+                Directory.Delete(directory);
+            }
+        }
+
         static void LegacyStore()
         {
             string directory = Path.Combine(Path.GetTempPath(), "PickDoll-Week17-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             string path = Path.Combine(directory, "collection-v1.json");
+            string migratedPath = Path.Combine(directory, "collection-v2.json");
             var receipts = Enumerable.Range(0, 231).Select(i => "{\"ticket\":\"test-" + i + "\",\"species\":\"rabbit\"}");
             File.WriteAllText(path, "{\"version\":1,\"receipts\":[" + string.Join(",", receipts) + "]}");
             File.Copy(path, path + ".bak");
             var original = File.ReadAllBytes(path); var backup = File.ReadAllBytes(path + ".bak");
             try
             {
-                var store = new CollectionStore(path);
+                var store = new CollectionStore(migratedPath);
                 var backend = new Backend(); double now = 0;
                 using (var session = new GameServicesSession(backend, Catalog(), () => store.Total, () => now, () => true))
                 {
@@ -299,11 +346,16 @@ namespace PickDoll.Checks
                     foreach (var send in backend.Sends.ToArray()) send.Callback(true);
                     session.RetryAchievements(); session.Tick();
                     Require(store.Total == 231 && store.CountFor("rabbit") == 231 && store.Error == null, "legacy collection changed");
-                    Require(original.SequenceEqual(File.ReadAllBytes(path)) && backup.SequenceEqual(File.ReadAllBytes(path + ".bak")), "primary or backup was written by achievement sync");
+                    Require(original.SequenceEqual(File.ReadAllBytes(path)) && backup.SequenceEqual(File.ReadAllBytes(path + ".bak")), "version 1 primary or backup was changed during migration/sync");
+                    Require(File.Exists(migratedPath) && store.Total == 231, "version 1 progress was not migrated to version 2");
                     Require(!File.Exists(path + ".tmp"), "achievement sync created a collection temp file");
                 }
             }
-            finally { File.Delete(path); File.Delete(path + ".bak"); Directory.Delete(directory); }
+            finally
+            {
+                foreach (var file in Directory.GetFiles(directory)) File.Delete(file);
+                Directory.Delete(directory);
+            }
         }
         [UnityEditor.MenuItem("PickDoll/Week 17/Validate Game Services")]
         public static void Run()

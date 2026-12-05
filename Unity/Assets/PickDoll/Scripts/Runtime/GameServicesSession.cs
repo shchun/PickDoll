@@ -8,6 +8,16 @@ namespace PickDoll
     public enum GameSignInResult { Success, Cancelled, Failed }
     public enum GameServicesState { Guest, SetupRequired, Unsupported, SigningIn, SignedIn, Offline, Cancelled, Failed, TimedOut }
     public enum MilestoneSyncState { Locked, WaitingForSetup, WaitingForSignIn, Pending, Sending, RetryWaiting, RetryRequired, Sent }
+    public enum SavedGamesSyncStatus { Success, Unavailable, Failed }
+    public sealed class SavedGamesSyncResult
+    {
+        public SavedGamesSyncStatus Status;
+        public string SnapshotJson, Error;
+        public int CloudReceiptCountBeforeSync = -1;
+        public bool RequiresReview;
+        // The bundled SDK does not expose whether a successful read came from server or cache.
+        public bool ServerReadConfirmed;
+    }
 
     // Implementations deliver callbacks on the game thread. Neither this interface nor
     // the session can write collection receipts, counts, or credentials.
@@ -17,6 +27,13 @@ namespace PickDoll
         string CurrentPlayerId { get; }
         void SignIn(bool interactive, Action<GameSignInResult, string> completed);
         void UnlockAchievement(string achievementId, Action<bool> completed);
+    }
+
+    public interface ISavedGamesBackend
+    {
+        bool SavedGamesAvailable { get; }
+        void SynchronizeCollection(string localSnapshotJson, Func<byte[], byte[], string> preserveConflict, Action<SavedGamesSyncResult> completed);
+        void RunSyntheticProbe(string operation, string slot, string nonce, Action<SavedGamesSyncResult> completed);
     }
 
     public sealed class AchievementCatalog
@@ -61,6 +78,7 @@ namespace PickDoll
         public GameServicesState State { get; private set; } = GameServicesState.Guest;
         public int Total => Math.Max(0, count());
         public bool IsAuthenticated => authenticated && !disposed;
+        public string AccountKey => IsAuthenticated ? CollectionStore.AccountOwnerKey(playerId) : "";
         public bool CanSignIn => !disposed && catalog.IsConfigured && backend.Availability == GameServicesAvailability.Ready;
         public IReadOnlyList<AchievementCatalog.Rule> Milestones => catalog.Rules;
 

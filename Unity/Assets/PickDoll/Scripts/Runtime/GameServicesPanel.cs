@@ -13,6 +13,7 @@ namespace PickDoll
         Text status, total, actionLabel;
         Text[] rows;
         Button action;
+        Button connectGuest, keepGuest;
         public string StatusText => status ? status.text : "";
         public bool CanPressSignIn => action && action.interactable;
 
@@ -25,7 +26,7 @@ namespace PickDoll
             backdrop.offsetMin = backdrop.offsetMax = Vector2.zero;
             backdrop.GetComponent<SoftPanel>().color = new Color(0, 0, 0, .5f);
             AddButton(backdrop, "", () => SetOpen(false));
-            panel = Box("Play Games panel", safe, Vector2.zero, new Vector2(620, 500));
+            panel = Box("Play Games panel", safe, Vector2.zero, new Vector2(620, 620));
             Label(panel, "PLAY GAMES", 198, 30);
             status = Label(panel, "Guest play is always available.", 135, 23, 74);
             total = Label(panel, "", 70, 23);
@@ -33,8 +34,12 @@ namespace PickDoll
             for (int i = 0; i < rows.Length; i++) rows[i] = Label(panel, "", 12 - i * 42, 22);
             var login = Box("Sign in to Play Games", panel, new Vector2(0, -132), new Vector2(360, 46));
             actionLabel = AddButton(login, "SIGN IN", () => services.SignInOrRetry()); action = login.GetComponent<Button>();
-            Label(panel, "Your collection stays on this device.", -184, 18, 28);
-            var close = Box("Close Play Games", panel, new Vector2(0, -222), new Vector2(220, 40));
+            var connect = Box("Connect guest collection", panel, new Vector2(0, -132), new Vector2(420, 46));
+            AddButton(connect, "MERGE GUEST + ACCOUNT", () => services.ChooseAccount(true)); connectGuest = connect.GetComponent<Button>();
+            var separate = Box("Keep guest collection separate", panel, new Vector2(0, -186), new Vector2(420, 46));
+            AddButton(separate, "USE ACCOUNT · KEEP GUEST", () => services.ChooseAccount(false)); keepGuest = separate.GetComponent<Button>();
+            Label(panel, "Guest entries remain on this device. Matching receipt IDs count once.", -235, 17, 40);
+            var close = Box("Close Play Games", panel, new Vector2(0, -282), new Vector2(220, 40));
             AddButton(close, "CLOSE", () => SetOpen(false));
             SetOpen(false);
         }
@@ -53,14 +58,22 @@ namespace PickDoll
         void Update()
         {
             if (!panel) return;
-            panel.sizeDelta = new Vector2(Mathf.Min(620, safe.rect.width - 32), 500);
-            panel.localScale = Vector3.one * Mathf.Min(1, (safe.rect.height - 24) / 500);
+            panel.sizeDelta = new Vector2(Mathf.Min(620, safe.rect.width - 32), 620);
+            panel.localScale = Vector3.one * Mathf.Min(1, (safe.rect.height - 24) / 620);
             if (IsOpen) Refresh();
         }
         void Refresh()
         {
             var session = services.Session;
             if (session == null) return;
+            if (services.NeedsAccountChoice)
+            {
+                status.text = "Connect guest progress to this account?\nChoose one option below.";
+                total.text = "GUEST " + services.GetGuestTotal() + "  ·  ACCOUNT " + services.GetPendingAccountTotal() + "  ·  COMBINED " + services.GetPendingMergePreview();
+                for (int i = 0; i < rows.Length; i++) rows[i].text = "";
+                action.gameObject.SetActive(false); connectGuest.gameObject.SetActive(true); keepGuest.gameObject.SetActive(true);
+                return;
+            }
             switch (session.State)
             {
                 case GameServicesState.SetupRequired: status.text = "Play Games is not available yet.\nYou can keep playing as a guest."; break;
@@ -73,6 +86,7 @@ namespace PickDoll
                 case GameServicesState.Failed: status.text = "Sign-in did not finish. Keep playing or retry."; break;
                 default: status.text = "Sign in to send earned achievements."; break;
             }
+            status.text = services.SavedGamesMessage + "\n" + status.text;
             total.text = "LOCAL COLLECTION  " + session.Total;
             for (int i = 0; i < rows.Length; i++)
             {
@@ -84,9 +98,11 @@ namespace PickDoll
                 rows[i].text = threshold + " COLLECTED   /   " + label;
             }
             bool pending = session.Milestones.Any(r => session.Total >= r.Threshold && session.MilestoneState(r.Threshold) != MilestoneSyncState.Sent);
+            bool retrySave = services.SavedGamesNeedsRetry;
             actionLabel.text = session.State == GameServicesState.SigningIn ? "SIGNING IN..." :
-                session.IsAuthenticated ? (pending ? "RETRY SYNC" : "CONNECTED") : "SIGN IN";
-            action.interactable = session.CanSignIn && session.State != GameServicesState.SigningIn && (!session.IsAuthenticated || pending);
+                session.IsAuthenticated ? (pending ? "RETRY SYNC" : retrySave ? "RETRY SAVE" : "CONNECTED") : "SIGN IN";
+            action.gameObject.SetActive(true); connectGuest.gameObject.SetActive(false); keepGuest.gameObject.SetActive(false);
+            action.interactable = session.CanSignIn && session.State != GameServicesState.SigningIn && (!session.IsAuthenticated || pending || retrySave);
         }
         static RectTransform Box(string name, Transform parent, Vector2 position, Vector2 size)
         {

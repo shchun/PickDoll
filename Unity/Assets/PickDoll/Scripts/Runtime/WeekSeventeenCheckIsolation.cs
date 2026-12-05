@@ -11,7 +11,7 @@ namespace PickDoll
     public static class WeekSeventeenCheckIsolation
     {
         public const string Argument = "--pickdoll-week17-check";
-        static readonly bool requested = Environment.GetCommandLineArgs().Contains(Argument);
+        static readonly bool requested = Environment.GetCommandLineArgs().Contains(Argument) || WeekEighteenSavedGamesProbe.Requested;
         static readonly string root = CreateRoot();
         static string CreateRoot()
         {
