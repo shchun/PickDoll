@@ -46,7 +46,7 @@ namespace PickDoll
         {
             if (!WeekEighteenSavedGamesProbe.PrepareDirectIntentRequest()) return;
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (WeekEighteenSavedGamesProbe.ResolvedIntentDecision == WeekEighteenSavedGamesProbe.DirectIntentDecision.AuthDiagnostic)
+            if (WeekEighteenSavedGamesProbe.IsAuthDiagnostic(WeekEighteenSavedGamesProbe.ResolvedIntentDecision))
             {
                 // Preflight has latched the decision that guards gameplay startup.
                 authBootstrapPending = true;

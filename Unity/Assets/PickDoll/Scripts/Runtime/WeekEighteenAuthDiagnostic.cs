@@ -7,21 +7,29 @@ namespace PickDoll
     public sealed class WeekEighteenAuthDiagnostic : MonoBehaviour
     {
         const double TimeoutSeconds = 20;
+        const double InteractiveTimeoutSeconds = 60;
         AndroidJavaObject task;
         double deadline;
-        bool checkingPlayer, finished;
+        bool interactive, checkingPlayer, finished;
 
         void Start()
         {
             Application.runInBackground = true;
-            deadline = Time.realtimeSinceStartupAsDouble + TimeoutSeconds;
+            var decision = WeekEighteenSavedGamesProbe.ResolvedIntentDecision;
+            if (!WeekEighteenSavedGamesProbe.IsAuthDiagnostic(decision))
+            {
+                Finish("auth_error", 1);
+                return;
+            }
+            interactive = decision == WeekEighteenSavedGamesProbe.DirectIntentDecision.AuthInteractive;
+            deadline = Time.realtimeSinceStartupAsDouble + (interactive ? InteractiveTimeoutSeconds : TimeoutSeconds);
             try
             {
                 using (var unity = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
                 using (var activity = unity.GetStatic<AndroidJavaObject>("currentActivity"))
                 using (var sdk = new AndroidJavaClass("com.google.android.gms.games.PlayGamesSdk"))
                     sdk.CallStatic("initialize", activity);
-                task = StartTask("getGamesSignInClient", "isAuthenticated");
+                task = StartTask("getGamesSignInClient", interactive ? "signIn" : "isAuthenticated");
             }
             catch { Finish("auth_error", 1); }
         }
@@ -57,6 +65,7 @@ namespace PickDoll
                     using (var result = task.Call<AndroidJavaObject>("getResult"))
                         authenticated = result.Call<bool>("isAuthenticated");
                     if (!authenticated) { Finish("auth_false", 0); return; }
+                    if (interactive) { Finish("auth_true", 0); return; }
                     Report("auth_true");
                     DisposeTask();
                     checkingPlayer = true;

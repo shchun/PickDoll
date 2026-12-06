@@ -11,7 +11,7 @@ namespace PickDoll
     // a fresh slot; normal automatic account sync never invokes this entry point.
     public static class WeekEighteenSavedGamesProbe
     {
-        public enum DirectIntentDecision { None, Observe, LiveWrite, LiveRead, Reject, AuthDiagnostic }
+        public enum DirectIntentDecision { None, Observe, LiveWrite, LiveRead, Reject, AuthDiagnostic, AuthInteractive }
         public enum IntentExtraValueType { Missing, Boolean, String, Other }
         const string ArgumentPrefix = "--pickdoll-week18-savedgames-probe=";
         const string SlotPrefix = "pickdoll_week18_test_";
@@ -145,9 +145,10 @@ namespace PickDoll
             operation = slot = "";
             if (!developmentBuild) return DirectIntentDecision.None;
             if (!hasMarker && !hasPayload && !hasLive) return DirectIntentDecision.None;
-            if (payload == "auth")
+            if (payload == "auth" || payload == "auth-interactive")
                 return valueTypesValid && !commandLineProbePresent && hasMarker && markerValue && hasPayload && !hasLive
-                    ? DirectIntentDecision.AuthDiagnostic : DirectIntentDecision.Reject;
+                    ? (payload == "auth" ? DirectIntentDecision.AuthDiagnostic : DirectIntentDecision.AuthInteractive)
+                    : DirectIntentDecision.Reject;
             if (!valueTypesValid || commandLineProbePresent || !hasMarker || !markerValue || !hasPayload ||
                 !TryParsePayload(payload, true, out operation, out slot))
                 return DirectIntentDecision.Reject;
@@ -167,7 +168,10 @@ namespace PickDoll
 
         public static bool SuppressesSceneFor(DirectIntentDecision decision) =>
             decision == DirectIntentDecision.Observe || decision == DirectIntentDecision.Reject ||
-            decision == DirectIntentDecision.AuthDiagnostic;
+            IsAuthDiagnostic(decision);
+
+        public static bool IsAuthDiagnostic(DirectIntentDecision decision) =>
+            decision == DirectIntentDecision.AuthDiagnostic || decision == DirectIntentDecision.AuthInteractive;
 
         // Runs once before scene Awake/Start. Valid live requests continue only after
         // a fresh isolated root and create-new report have proved local write access.
@@ -225,7 +229,7 @@ namespace PickDoll
                     writer.WriteLine("request_live_value=" + (intentInspectionFailed ? "unknown" : BoolOrUnknown(intentLiveValue)));
                     writer.WriteLine("request_extra_types_valid=" + (intentInspectionFailed ? "unknown" : BoolOrUnknown(intentExtraTypesValid)));
                     writer.WriteLine("intent_inspection_succeeded=" + (!intentInspectionFailed ? "true" : "false"));
-                    writer.WriteLine("request_accepted=" + (candidate == DirectIntentDecision.Observe || candidate == DirectIntentDecision.LiveWrite || candidate == DirectIntentDecision.LiveRead || candidate == DirectIntentDecision.AuthDiagnostic ? "true" : "false"));
+                    writer.WriteLine("request_accepted=" + (candidate == DirectIntentDecision.Observe || candidate == DirectIntentDecision.LiveWrite || candidate == DirectIntentDecision.LiveRead || IsAuthDiagnostic(candidate) ? "true" : "false"));
                     if (candidate == DirectIntentDecision.Observe || candidate == DirectIntentDecision.LiveWrite || candidate == DirectIntentDecision.LiveRead)
                     {
                         writer.WriteLine("operation=" + intentOperation);
@@ -262,6 +266,7 @@ namespace PickDoll
 
         static string PreflightStatus(DirectIntentDecision decision)
         {
+            if (decision == DirectIntentDecision.AuthInteractive) return "auth_interactive_preflight_ready";
             if (decision == DirectIntentDecision.AuthDiagnostic) return "auth_diagnostic_preflight_ready";
             if (decision == DirectIntentDecision.Observe) return "observe_ready_to_exit";
             if (decision == DirectIntentDecision.LiveWrite) return "live_write_preflight_ready";
