@@ -162,8 +162,8 @@ namespace PickDoll.Editor
                 throw new BuildFailedException("Android minimum SDK must already be API 26.");
             if (PlayerSettings.Android.targetSdkVersion != AndroidSdkVersions.AndroidApiLevelAuto)
                 throw new BuildFailedException("Android target SDK must remain automatic for this inspection build.");
-            if (PlayerSettings.bundleVersion != "0.17.0" || PlayerSettings.Android.bundleVersionCode != 23)
-                throw new BuildFailedException("Inspection build must retain version 0.17.0 and Android code 23.");
+            if (PlayerSettings.bundleVersion != "0.18.0" || PlayerSettings.Android.bundleVersionCode != 24)
+                throw new BuildFailedException("Inspection build must retain version 0.18.0 and Android code 24.");
             if (PlayerSettings.GetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android) != PlayGamesIds.package_name)
                 throw new BuildFailedException("Android package name differs from the public Play Games configuration.");
             if (EditorUserBuildSettings.buildAppBundle)
@@ -193,7 +193,7 @@ namespace PickDoll.Editor
             if (sdkAsset && !string.Equals((sdkAsset.AppId ?? "").Trim(), configuration.applicationId.Trim(), StringComparison.Ordinal))
                 throw new BuildFailedException("The loaded Google Play Games settings asset has a different application ID.");
 
-            return "Inputs: committed Week17 scene; Development APK; Android IL2CPP; ARM64; min SDK 26; target SDK automatic; version 0.17.0 (code 23); public Play Games IDs and SDK setup settings matched.";
+            return "Inputs: committed Week17 scene; Development APK; Android IL2CPP; ARM64; min SDK 26; target SDK automatic; version 0.18.0 (code 24); public Play Games IDs and SDK setup settings matched.";
         }
 
         static string ReadUniqueSetting(string[] lines, string key)
