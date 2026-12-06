@@ -30,7 +30,8 @@ namespace PickDoll.Editor
             var blueberry = Fabric("Blueberry fabric", new Color(.45f, .39f, .65f));
             var octopus = CreateBody(cycle, "mandarin_octopus", "Mandarin Octopus", .087f, .052f);
             var whale = CreateBody(cycle, "blueberry_whale", "Blueberry Whale", .089f, .046f);
-            BuildOctopus(octopus, orange, cream, thread);
+            var octopusThread = Fabric("Mandarin octopus eye thread", new Color(.065f, .029f, .023f), matteThread: true);
+            BuildOctopus(octopus, orange, cream, octopusThread);
             BuildWhale(whale, blueberry, cream, thread);
 
             var friction = cycle.prizes[0].GetComponent<Collider>().sharedMaterial;
@@ -239,7 +240,7 @@ namespace PickDoll.Editor
             return obj.transform;
         }
 
-        static Material Fabric(string name, Color color)
+        static Material Fabric(string name, Color color, bool matteThread = false)
         {
             string path = AssetFolder + "/" + name + ".mat";
             var material = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -249,9 +250,16 @@ namespace PickDoll.Editor
                 AssetDatabase.CreateAsset(material, path);
             }
             material.color = color;
-            material.SetFloat("_Smoothness", .09f);
-            material.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(FabricPath));
-            material.SetTextureScale("_BaseMap", new Vector2(4f, 3f));
+            material.SetFloat("_Smoothness", matteThread ? 0f : .09f);
+            material.SetTexture("_BaseMap", matteThread ? null : AssetDatabase.LoadAssetAtPath<Texture2D>(FabricPath));
+            material.SetTextureScale("_BaseMap", matteThread ? Vector2.one : new Vector2(4f, 3f));
+            if (matteThread)
+            {
+                material.SetFloat("_SpecularHighlights", 0f);
+                material.SetFloat("_EnvironmentReflections", 0f);
+                material.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                material.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+            }
             EditorUtility.SetDirty(material);
             return material;
         }
