@@ -26,7 +26,8 @@ namespace PickDoll {
    var lamp=new GameObject("Preview lamp",typeof(Light));lamp.transform.SetParent(stage,false);lamp.transform.localPosition=new Vector3(-.3f,.5f,-.5f);lamp.transform.LookAt(stage.position+Vector3.up*.08f);var light=lamp.GetComponent<Light>();light.type=LightType.Spot;light.spotAngle=70;light.range=3;light.intensity=1.3f;light.cullingMask=1<<30;
    silhouette=new Material(silhouetteMaterial);silhouette.color=new Color(.035f,.022f,.045f);
    var title=Panel("Selected plush name",modal,new Vector2(.5f,.46f),Vector2.zero,new Vector2(650,44),Color.clear);caption=Label(title,"",25);
-   entries=new Text[models.Length];for(int i=0;i<models.Length;i++){int index=i;var row=Panel("Species "+i,modal,new Vector2(.5f,.5f),Vector2.zero,Vector2.zero,new Color(.31f,.16f,.29f));row.anchorMin=new Vector2(.07f,.06f+(models.Length-1-i)*.049f);row.anchorMax=new Vector2(.93f,.102f+(models.Length-1-i)*.049f);row.offsetMin=row.offsetMax=Vector2.zero;entries[i]=Button(row,"",()=>Select(index),20);}
+   float rowPitch = models.Length <= 7 ? .049f : .34f / models.Length;
+   entries=new Text[models.Length];for(int i=0;i<models.Length;i++){int index=i;var row=Panel("Species "+i,modal,new Vector2(.5f,.5f),Vector2.zero,Vector2.zero,new Color(.31f,.16f,.29f));row.anchorMin=new Vector2(.07f,.06f+(models.Length-1-i)*rowPitch);row.anchorMax=new Vector2(.93f,.06f+rowPitch-.007f+(models.Length-1-i)*rowPitch);row.offsetMin=row.offsetMax=Vector2.zero;entries[i]=Button(row,"",()=>Select(index),20);}
    modal.gameObject.SetActive(false);blocker.gameObject.SetActive(false);previewCamera.gameObject.SetActive(false);
   }
   private Text Button(RectTransform target,string value,UnityEngine.Events.UnityAction action,int size){var b=target.gameObject.AddComponent<Button>();b.targetGraphic=target.GetComponent<SoftPanel>();b.onClick.AddListener(action);return Label(target,value,size);}
