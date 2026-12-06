@@ -57,7 +57,7 @@ namespace PickDoll
 
         void Start()
         {
-            if (WeekSeventeenCheckIsolation.SuppressSceneStartup) return;
+            if (WeekSeventeenCheckIsolation.ManualPlayRequested || WeekSeventeenCheckIsolation.SuppressSceneStartup) return;
             receiver = GetComponent<ClawCycle>().receiver;
             receiver.Initialize();
             RefreshStoreError();

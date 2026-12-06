@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
 using UnityEngine;
 
 namespace PickDoll.Editor
@@ -51,6 +54,28 @@ namespace PickDoll.Editor
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
             Check();
+        }
+
+        // Packages the committed scene without running Generate or changing PlayerSettings.
+        public static void BuildManualWindows()
+        {
+            if (!Application.isBatchMode || EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
+                throw new BuildFailedException("Use Unity batch mode with -buildTarget Win64.");
+            if (!AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath))
+                throw new BuildFailedException("The committed Week20 scene is missing.");
+            string output = Path.Combine(Path.GetTempPath(), "PickDoll-Week20-ManualBuild-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(output);
+            var result = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = Path.Combine(output, "PickDoll-Week20.exe"),
+                target = BuildTarget.StandaloneWindows64,
+                options = BuildOptions.Development,
+                extraScriptingDefines = new[] { "PICKDOLL_WEEK20_MANUAL_PLAYER" }
+            });
+            if (result.summary.result != BuildResult.Succeeded)
+                throw new BuildFailedException("Week20 manual Windows build failed: " + result.summary.result);
+            Debug.Log("PICKDOLL_WEEK20_MANUAL_BUILD path=" + result.summary.outputPath);
         }
 
         public static void Check()

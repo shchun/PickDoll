@@ -11,7 +11,7 @@ namespace PickDoll
         private ClawCycle cycle;private PrizeReceiver receiver;private bool passed=true;private int events;
         private StringBuilder report=new StringBuilder();private string output;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void Activate(){if(WeekEighteenSavedGamesProbe.DirectIntentRequest||!Environment.GetCommandLineArgs().Any(a=>a=="--pickdoll-week09-test"||a=="--pickdoll-week09-ui"))return;Application.runInBackground=true;new GameObject("Week09 Runtime Checks").AddComponent<WeekNineSmoke>();}
+        private static void Activate(){if(WeekSeventeenCheckIsolation.ManualPlayRequested||WeekEighteenSavedGamesProbe.DirectIntentRequest||!Environment.GetCommandLineArgs().Any(a=>a=="--pickdoll-week09-test"||a=="--pickdoll-week09-ui"))return;Application.runInBackground=true;new GameObject("Week09 Runtime Checks").AddComponent<WeekNineSmoke>();}
         private int fixtureIndex;
         private Rigidbody Fixture(Vector2 aim,Vector3 position,Quaternion rotation)
         {
