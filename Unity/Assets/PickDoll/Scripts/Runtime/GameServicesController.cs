@@ -19,6 +19,7 @@ namespace PickDoll
         public bool SavedGamesNeedsReview => Session != null && Session.IsAuthenticated && reviewRequiredOwners.Contains(Session.AccountKey);
         public bool CanAcknowledgeSavedGamesReview => SavedGamesNeedsReview && reviewAcknowledgementAvailableOwners.Contains(Session.AccountKey);
         public string SavedGamesMessage { get; private set; } = "Guest collection stays on this device.";
+        public string CollectionBackupWarning => receiver?.Store?.BackupWarning;
         public int GetGuestTotal() => receiver != null && receiver.Store != null ? receiver.Store.GuestTotal : 0;
         public int GetPendingAccountTotal() => receiver != null && receiver.Store != null ? receiver.Store.CountForOwner(pendingAccountKey) : 0;
         public string GetPendingMergePreview() => receiver != null && receiver.Store != null && receiver.Store.TryPreviewGuestMerge(pendingAccountKey, out var total) ? total.ToString() : "conflict";
@@ -74,7 +75,7 @@ namespace PickDoll
             }
             if (!appPaused && focused && !initiallyAttempted)
             { initiallyAttempted = true; Session.SignIn(false); }
-            Session.Tick();
+            TickAccountSession();
             RefreshStoreError();
             if (!probeRequested) PrepareAccount();
             bool online = Session.IsAuthenticated && Application.internetReachability != NetworkReachability.NotReachable;
@@ -145,6 +146,9 @@ namespace PickDoll
             else if (!string.IsNullOrEmpty(SavedGamesMessage) && SavedGamesMessage.StartsWith("Local collection save error:", StringComparison.Ordinal))
                 SavedGamesMessage = "Local collection save recovered. New guest/account progress is saved locally.";
         }
+
+        void TickAccountSession() => Session.Tick(!WeekEighteenSavedGamesProbe.Requested &&
+            !NeedsAccountChoice && IsAccountCollectionActive);
 
         void PrepareAccount()
         {

@@ -196,7 +196,7 @@ namespace PickDoll
             return clock() < delivery.NextAttempt ? MilestoneSyncState.RetryWaiting : MilestoneSyncState.Pending;
         }
 
-        public void Tick()
+        public void Tick(bool allowAchievementSends = true)
         {
             if (disposed || paused) return;
             double now = clock();
@@ -214,7 +214,7 @@ namespace PickDoll
             {
                 if (delivery.InFlight && now >= delivery.Deadline)
                     CompleteDelivery(delivery, authGeneration, delivery.Generation, false);
-                if (!online() || delivery.Sent || delivery.InFlight || Total < delivery.Rule.Threshold ||
+                if (!allowAchievementSends || !online() || delivery.Sent || delivery.InFlight || Total < delivery.Rule.Threshold ||
                     delivery.Attempts >= MaxSendAttempts || now < delivery.NextAttempt) continue;
                 delivery.Attempts++; delivery.InFlight = true; delivery.Deadline = now + SendTimeout;
                 int auth = authGeneration, attempt = ++delivery.Generation;

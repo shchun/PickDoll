@@ -88,6 +88,8 @@ namespace PickDoll
                 default: status.text = "Sign in to send earned achievements."; break;
             }
             status.text = services.SavedGamesMessage + "\n" + status.text;
+            if (!string.IsNullOrEmpty(services.CollectionBackupWarning))
+                status.text += "\n" + services.CollectionBackupWarning;
             total.text = (services.IsAccountCollectionActive ? "ACCOUNT COLLECTION  " : "GUEST COLLECTION  ") + session.Total;
             for (int i = 0; i < rows.Length; i++)
             {

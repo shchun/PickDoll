@@ -282,10 +282,32 @@ namespace PickDoll.Checks
                         "identity failure escaped or sent achievements");
                 }
             });
+            Case("achievement_gate_preserves_auth_and_delivery_timeouts", () =>
+            {
+                using (var f = new Fixture(50))
+                {
+                    f.Session.SignIn(false);
+                    f.Now = 21;
+                    f.Session.Tick(false);
+                    Require(f.Session.State == GameServicesState.TimedOut && f.Backend.SendCalls == 0, "gated auth did not time out");
+                    f.Session.SignIn(true);
+                    f.Backend.CompleteAuth(1);
+                    f.Session.Tick(false);
+                    Require(f.Session.IsAuthenticated && f.Backend.SendCalls == 0, "gated auth sent achievements");
+                    f.Session.Tick();
+                    Require(f.Backend.SendCalls == 3, "opening the gate did not send earned achievements");
+                    f.Now = 40;
+                    f.Session.Tick(false);
+                    Require(f.Session.MilestoneState(10) == MilestoneSyncState.RetryWaiting && f.Backend.SendCalls == 3,
+                        "gated delivery did not time out or incorrectly retried");
+                }
+            });
 #if UNITY_EDITOR
             Case("legacy_v1_primary_and_backup_remain_byte_identical", LegacyStore);
             Case("week18_migration_owner_separation_and_receipt_union", WeekEighteenCollection);
             Case("week19_account_choice_restart_and_reverse_offline_union", WeekNineteenCollectionRestart);
+            Case("week19_controller_achievement_owner_gate", WeekNineteenAchievementOwnerGate);
+            Case("week19_backup_failure_respects_primary_commit", WeekNineteenBackupFailure);
             Case("week18_probe_arguments_fail_closed_and_hide_read_challenge", WeekEighteenProbeArguments);
             Case("week18_check_store_paths_stay_inside_run_root", WeekEighteenPathIsolation);
             Case("week18_review_and_late_response_require_matching_owner_and_generation", WeekEighteenOwnerGates);
@@ -302,6 +324,88 @@ namespace PickDoll.Checks
             return failures == 0 ? 0 : 1;
         }
 #if UNITY_EDITOR
+        static void WeekNineteenAchievementOwnerGate()
+        {
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "owner-gate-" + Guid.NewGuid().ToString("N"));
+            var store = new CollectionStore(Path.Combine(directory, "collection.json"));
+            var backend = new Backend();
+            double now = 0;
+            using (var session = new GameServicesSession(backend, Catalog(), () => store.Total, () => now, () => true))
+            {
+                var host = new UnityEngine.GameObject("week19-owner-gate");
+                try
+                {
+                    var receiver = host.AddComponent<PrizeReceiver>();
+                    var controller = host.AddComponent<GameServicesController>();
+                    const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                    typeof(PrizeReceiver).GetField("<Store>k__BackingField", flags).SetValue(receiver, store);
+                    typeof(GameServicesController).GetField("receiver", flags).SetValue(controller, receiver);
+                    typeof(GameServicesController).GetField("<Session>k__BackingField", flags).SetValue(controller, session);
+                    var tick = typeof(GameServicesController).GetMethod("TickAccountSession", flags);
+                    var prepare = typeof(GameServicesController).GetMethod("PrepareAccount", flags);
+                    for (int i = 0; i < 10; i++) Require(store.Commit("guest-" + i, "bear", out _), "guest seed failed");
+
+                    session.SignIn(false);
+                    now = 21;
+                    tick.Invoke(controller, null);
+                    Require(session.State == GameServicesState.TimedOut, "owner gate blocked authentication timeout");
+                    session.SignIn(true);
+                    backend.CompleteAuth(1, player: "owner-a");
+                    tick.Invoke(controller, null);
+                    prepare.Invoke(controller, null);
+                    tick.Invoke(controller, null);
+                    Require(controller.NeedsAccountChoice && backend.SendCalls == 0, "unconfirmed guest total sent an achievement");
+                    Require(controller.ChooseAccount(false) && store.Total == 0, "keep-separate choice used guest receipts");
+                    tick.Invoke(controller, null);
+                    Require(backend.SendCalls == 0, "keep-separate choice awarded guest progress");
+
+                    string other = CollectionStore.AccountOwnerKey("owner-b");
+                    Require(store.ConfirmAccountChoice(other, true, out _), "different owner seed failed");
+                    tick.Invoke(controller, null);
+                    Require(backend.SendCalls == 0, "different active owner sent an achievement");
+                    Require(store.ConfirmAccountChoice(session.AccountKey, true, out _), "confirmed merge failed");
+                    tick.Invoke(controller, null);
+                    Require(backend.SendCalls == 1, "matching and confirmed owner did not send earned achievement");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(host);
+                    DeleteIsolatedTestTree(directory);
+                }
+            }
+        }
+
+        static void WeekNineteenBackupFailure()
+        {
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "backup-failure-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                string path = Path.Combine(directory, "collection.json");
+                string backup = path + ".bak";
+                Directory.CreateDirectory(backup);
+                string sentinel = Path.Combine(backup, "existing.txt");
+                File.WriteAllText(sentinel, "preserve");
+                var store = new CollectionStore(path);
+                Require(store.Commit("committed", "bear", out bool added) && added && store.Total == 1 &&
+                    store.Error == null && !string.IsNullOrEmpty(store.BackupWarning), "post-commit backup failure hid committed data");
+                Require(new CollectionStore(path).Total == 1 && File.ReadAllText(sentinel) == "preserve",
+                    "primary did not survive or blocked backup path was changed");
+
+                string protectedPath = Path.Combine(directory, "protected.json");
+                var protectedStore = new CollectionStore(protectedPath);
+                Require(protectedStore.Commit("existing", "cat", out _), "primary/backup seed failed");
+                byte[] original = File.ReadAllBytes(protectedPath);
+                byte[] originalBackup = File.ReadAllBytes(protectedPath + ".bak");
+                Directory.CreateDirectory(protectedPath + ".tmp");
+                Require(!protectedStore.Commit("blocked", "bear", out _) && protectedStore.Total == 1 &&
+                    original.SequenceEqual(File.ReadAllBytes(protectedPath)) &&
+                    originalBackup.SequenceEqual(File.ReadAllBytes(protectedPath + ".bak")),
+                    "pre-commit failure changed primary, backup, or in-memory collection");
+            }
+            finally { DeleteIsolatedTestTree(directory); }
+        }
+
         static void WeekNineteenCollectionRestart()
         {
             string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "week19-check-" + Guid.NewGuid().ToString("N"));

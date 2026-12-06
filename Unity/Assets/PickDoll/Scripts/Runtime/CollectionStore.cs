@@ -33,6 +33,7 @@ namespace PickDoll
         public string Path { get; }
         public string LegacyPath { get; }
         public string Error { get; private set; }
+        public string BackupWarning { get; private set; }
         public bool RecoveredBackup { get; private set; }
         public int Total => ActiveReceipts.Count;
         public int GuestTotal => ReceiptsFor(GuestOwner).Count;
@@ -479,13 +480,40 @@ namespace PickDoll
                 var bytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(next, true));
                 if (bytes.Length > MaxSaveBytes) { Error = "Collection save exceeds the supported size."; return false; }
                 using (var stream = new FileStream(Path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None)) { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
-                if (TryReadCurrent(Path, out _)) File.Copy(Path, Path + ".bak", true);
+                if (TryReadCurrent(Path, out _)) CopyBackupAtomically();
                 if (File.Exists(Path)) File.Replace(Path + ".tmp", Path, null); else File.Move(Path + ".tmp", Path);
-                try { if (!File.Exists(Path + ".bak")) File.Copy(Path, Path + ".bak"); } catch (IOException) { }
-                Error = null; return true;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
             { Error = "Collection save failed: " + e.Message; Debug.LogError(Error); return false; }
+
+            // The primary is committed. A seed backup failure must not roll back in-memory state.
+            Error = null;
+            BackupWarning = null;
+            try { if (!File.Exists(Path + ".bak")) CopyBackupAtomically(); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
+            {
+                BackupWarning = "Collection saved locally. Backup could not be created.";
+                Debug.LogWarning(BackupWarning);
+            }
+            return true;
+        }
+
+        void CopyBackupAtomically()
+        {
+            string backup = Path + ".bak";
+            string stagedBackup = backup + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.Copy(Path, stagedBackup);
+                if (File.Exists(backup)) File.Replace(stagedBackup, backup, null);
+                else File.Move(stagedBackup, backup);
+            }
+            finally
+            {
+                try { if (File.Exists(stagedBackup)) File.Delete(stagedBackup); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         }
 
         List<Receipt> ReceiptsFor(string owner) => data.owners.FirstOrDefault(x => x.owner == owner)?.receipts ?? new List<Receipt>();
