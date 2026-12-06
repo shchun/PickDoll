@@ -134,7 +134,7 @@ namespace PickDoll
                             client.CommitUpdate(metadata, update, mergedSnapshot, (writeStatus, _) =>
                             {
                                 if (writeStatus == SavedGameRequestStatus.Success)
-                                    completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success, SnapshotJson = Encoding.UTF8.GetString(mergedSnapshot), CloudReceiptCountBeforeSync = cloudCount, ServerReadConfirmed = false });
+                                    completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success, SnapshotJson = Encoding.UTF8.GetString(mergedSnapshot), CloudReceiptCountBeforeSync = cloudCount, ServerReadConfirmed = false, SaveRequestAccepted = true });
                                 else completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "Saved Games write failed: " + writeStatus });
                             });
                         });

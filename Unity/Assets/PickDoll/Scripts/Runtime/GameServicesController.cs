@@ -287,7 +287,7 @@ namespace PickDoll
                 }
                 retryOnReconnect = !CollectionStore.CloudSnapshotIncludes(result.SnapshotJson, receiver.Store.ExportActiveCloudSnapshot());
                 var guestSummary = guestConnectedToAccount ? "guest " + guestCountAtConnection + " connected" : "guest " + guestCountAtConnection + " kept separate";
-                SavedGamesMessage = (retryOnReconnect ? "Cloud sync pending for newer local progress. " : "Cloud sync complete. ") +
+                SavedGamesMessage = result.LocalSyncStatus(retryOnReconnect) + " " +
                     guestSummary + "; account local " + accountCountAtConnection + "; SDK snapshot " + result.CloudReceiptCountBeforeSync + "; account total " + receiver.Store.Total + " unique receipts." +
                     (result.ServerReadConfirmed ? " Service read confirmed." : " Read source is unconfirmed.");
                 if (retryOnReconnect) QueueSavedGamesSync(0);

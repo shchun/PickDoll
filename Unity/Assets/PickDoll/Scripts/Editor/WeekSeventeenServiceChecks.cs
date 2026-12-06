@@ -90,6 +90,17 @@ namespace PickDoll.Checks
         static void RunAll()
         {
             results.Clear(); failures = 0;
+            Case("saved_games_status_distinguishes_commit_acceptance_from_read", () =>
+            {
+                var read = new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success };
+                var write = new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success, SaveRequestAccepted = true };
+                Require(read.LocalSyncStatus(false) == "Saved Games snapshot compared with local progress. Other devices are not verified.",
+                    "read-only success implied a write or cross-device confirmation");
+                Require(write.LocalSyncStatus(false) == "Saved Games accepted the save request. Other devices are not verified.",
+                    "write success implied cross-device confirmation");
+                Require(write.LocalSyncStatus(true) == "Saved Games accepted the save request. Newer local progress is pending. Other devices are not verified.",
+                    "pending local progress was hidden");
+            });
             foreach (int threshold in new[] { 10, 20, 50 })
                 Case("boundary_" + (threshold-1) + "_to_" + threshold, () =>
                 {

@@ -22,6 +22,16 @@ namespace PickDoll
         public bool RecoveryArchivePreserved;
         // The bundled SDK does not expose whether a successful read came from server or cache.
         public bool ServerReadConfirmed;
+        public bool SaveRequestAccepted;
+
+        public string LocalSyncStatus(bool newerProgressPending)
+        {
+            string status = SaveRequestAccepted
+                ? "Saved Games accepted the save request."
+                : "Saved Games snapshot compared with local progress.";
+            if (newerProgressPending) status += " Newer local progress is pending.";
+            return status + " Other devices are not verified.";
+        }
     }
 
     // Implementations deliver callbacks on the game thread. Neither this interface nor
