@@ -23,7 +23,7 @@ namespace PickDoll
 #endif
         }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        static void Activate() { if (Requested) { Application.runInBackground = true; new GameObject("Week16 Soak").AddComponent<WeekSixteenSoak>(); } }
+        static void Activate() { if (!WeekEighteenSavedGamesProbe.DirectIntentRequest && Requested) { Application.runInBackground = true; new GameObject("Week16 Soak").AddComponent<WeekSixteenSoak>(); } }
         ClawCycle cycle;
         PerformanceDiagnostics performance;
         Rigidbody target;

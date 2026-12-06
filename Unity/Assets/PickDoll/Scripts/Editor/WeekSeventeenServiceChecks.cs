@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 
 namespace PickDoll.Checks
 {
@@ -43,6 +44,22 @@ namespace PickDoll.Checks
                 Sends.Add(new Send { Id = id, Player = CurrentPlayerId, Callback = completed });
                 ImmediateSend?.Invoke(id, completed);
             }
+        }
+        sealed class ConflictSyncBackend : ISavedGamesBackend
+        {
+            public bool SavedGamesAvailable => true;
+            public int Calls;
+            public void SynchronizeCollection(string snapshot, Func<byte[], byte[], string> preserveConflict, Action<SavedGamesSyncResult> completed)
+            {
+                Calls++;
+                if (Calls == 1)
+                {
+                    string archive = preserveConflict(Encoding.UTF8.GetBytes("bad-original"), Encoding.UTF8.GetBytes("bad-unmerged"));
+                    completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, RequiresReview = true,
+                        RecoveryArchivePreserved = !string.IsNullOrEmpty(archive), Error = "Synthetic conflict." });
+                }
+            }
+            public void RunSyntheticProbe(string operation, string slot, string nonce, Action<SavedGamesSyncResult> completed) { }
         }
         sealed class Fixture : IDisposable
         {
@@ -267,6 +284,12 @@ namespace PickDoll.Checks
             });
 #if UNITY_EDITOR
             Case("legacy_v1_primary_and_backup_remain_byte_identical", LegacyStore);
+            Case("week18_migration_owner_separation_and_receipt_union", WeekEighteenCollection);
+            Case("week18_probe_arguments_fail_closed_and_hide_read_challenge", WeekEighteenProbeArguments);
+            Case("week18_check_store_paths_stay_inside_run_root", WeekEighteenPathIsolation);
+            Case("week18_review_and_late_response_require_matching_owner_and_generation", WeekEighteenOwnerGates);
+            Case("week18_missing_conflict_directory_is_not_a_review_block", WeekEighteenMissingConflictDirectory);
+            Case("week18_controller_reviews_preserved_conflict_and_retries", WeekEighteenControllerConflictReview);
 #endif
         }
 
@@ -278,18 +301,74 @@ namespace PickDoll.Checks
             return failures == 0 ? 0 : 1;
         }
 #if UNITY_EDITOR
+        static void WeekEighteenCollection()
+        {
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "week18-check-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            string legacyPath = Path.Combine(directory, "collection-v1.json");
+            string currentPath = Path.Combine(directory, "collection-v2.json");
+            File.WriteAllText(legacyPath, "{\"version\":1,\"receipts\":[{\"ticket\":\"legacy-a\",\"species\":\"rabbit\"},{\"ticket\":\"legacy-b\",\"species\":\"bear\"}]}");
+            File.Copy(legacyPath, legacyPath + ".bak");
+            var primary = File.ReadAllBytes(legacyPath); var backup = File.ReadAllBytes(legacyPath + ".bak");
+            try
+            {
+                var store = new CollectionStore(currentPath);
+                Require(store.Total == 2 && store.CountFor("rabbit") == 1 && store.CountFor("bear") == 1, "legacy records did not migrate intact");
+                Require(primary.SequenceEqual(File.ReadAllBytes(legacyPath)) && backup.SequenceEqual(File.ReadAllBytes(legacyPath + ".bak")), "migration modified version 1 source or backup");
+                var ownerA = CollectionStore.AccountOwnerKey("account-A"); var ownerB = CollectionStore.AccountOwnerKey("account-B");
+                Require(ownerA.Length == 64 && ownerA != "account-A" && ownerA != ownerB, "account namespaces are invalid");
+                Require(store.SetActiveOwner(ownerA) && store.Total == 0, "new account did not start in a separate bucket");
+                Require(store.Commit("account-a", "cat", out var added) && added, "account receipt did not commit");
+                Require(store.MergeGuestIntoActive(out var merged) && merged == 2 && store.Total == 3, "guest merge lost or duplicated receipts");
+                Require(store.MergeGuestIntoActive(out merged) && merged == 0 && store.Total == 3, "repeated guest link was not idempotent");
+                string cloud = "{\"schema\":1,\"receipts\":[{\"ticket\":\"remote-a\",\"species\":\"bear\"},{\"ticket\":\"account-a\",\"species\":\"cat\"}]}";
+                Require(store.MergeCloudSnapshot(cloud, out var cloudAdded) && cloudAdded == 1 && store.Total == 4, "cloud union did not preserve unique receipts");
+                Require(store.SetActiveOwner(ownerB) && store.Total == 0, "second account inherited the first account records");
+                store.SetGuestActive();
+                Require(store.Total == 2, "guest bucket was not preserved after account linking");
+                var reopened = new CollectionStore(currentPath);
+                Require(reopened.Total == 2 && reopened.SetActiveOwner(ownerA) && reopened.Total == 4, "owner records did not survive reopening");
+                Require(!reopened.MergeCloudSnapshot("{\"schema\":1,\"receipts\":[{\"ticket\":\"account-a\",\"species\":\"rabbit\"}]}", out _) && reopened.Total == 4, "ticket/species conflict mutated local progress");
+                byte[] conflictA = Encoding.UTF8.GetBytes("{\"schema\":1,\"receipts\":[{\"ticket\":\"same\",\"species\":\"rabbit\"}]}");
+                byte[] conflictB = Encoding.UTF8.GetBytes("{\"schema\":1,\"receipts\":[{\"ticket\":\"same\",\"species\":\"bear\"}]}");
+                Require(!CollectionStore.TryMergeCloudSnapshots(conflictA, conflictB, out _), "ticket/species conflict was not rejected");
+                var archive = reopened.PreserveCloudConflict(ownerA, conflictA, conflictB);
+                Require(File.Exists(archive) && !File.ReadAllText(archive).Contains("account-A"), "raw cloud conflict was not preserved without the provider ID");
+                Require(reopened.CloudConflictArchivePath(ownerA) == archive, "recovery archive was not discoverable to block automatic retry");
+                Require(reopened.HasUnreviewedCloudConflict(ownerA) && reopened.CanAcknowledgeCloudConflictReview(ownerA), "new conflict did not require explicit review");
+                bool acknowledged = reopened.AcknowledgeCloudConflictReview(ownerA);
+                Require(acknowledged, "review acknowledgement could not be recorded: " + (reopened.Error ?? "no storage error"));
+                Require(!reopened.HasUnreviewedCloudConflict(ownerA), "review acknowledgement did not unlock the preserved conflict set");
+                Require(File.Exists(archive) && !reopened.AcknowledgeCloudConflictReview(ownerA), "acknowledgement deleted the archive or could be repeated without a new conflict");
+                var newerArchive = reopened.PreserveCloudConflict(ownerA, conflictB, conflictA);
+                Require(File.Exists(newerArchive) && reopened.HasUnreviewedCloudConflict(ownerA), "a later conflict reused an earlier acknowledgement");
+                Require(reopened.AcknowledgeCloudConflictReview(ownerA) && File.Exists(newerArchive), "later conflict review did not preserve its recovery copy");
+                string unarchivedBlock = reopened.BlockCloudOwnerForReview(ownerA);
+                Require(File.Exists(unarchivedBlock) && reopened.HasUnreviewedCloudConflict(ownerA) && !reopened.CanAcknowledgeCloudConflictReview(ownerA), "failed archive after a prior review reused the old acknowledgement");
+                string blocked = reopened.BlockCloudOwnerForReview(ownerB);
+                Require(File.Exists(blocked) && reopened.HasUnreviewedCloudConflict(ownerB) && !reopened.CanAcknowledgeCloudConflictReview(ownerB), "missing recovery copy was incorrectly acknowledged");
+                string probe = CollectionStore.CreateProbeCloudSnapshot("00112233445566778899aabbccddeeff");
+                Require(CollectionStore.ProbeCloudSnapshotMatches(Encoding.UTF8.GetBytes(probe), "00112233445566778899aabbccddeeff"), "synthetic probe nonce was not preserved");
+            }
+            finally
+            {
+                DeleteIsolatedTestTree(directory);
+            }
+        }
+
         static void LegacyStore()
         {
-            string directory = Path.Combine(Path.GetTempPath(), "PickDoll-Week17-" + Guid.NewGuid().ToString("N"));
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "week17-check-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             string path = Path.Combine(directory, "collection-v1.json");
+            string migratedPath = Path.Combine(directory, "collection-v2.json");
             var receipts = Enumerable.Range(0, 231).Select(i => "{\"ticket\":\"test-" + i + "\",\"species\":\"rabbit\"}");
             File.WriteAllText(path, "{\"version\":1,\"receipts\":[" + string.Join(",", receipts) + "]}");
             File.Copy(path, path + ".bak");
             var original = File.ReadAllBytes(path); var backup = File.ReadAllBytes(path + ".bak");
             try
             {
-                var store = new CollectionStore(path);
+                var store = new CollectionStore(migratedPath);
                 var backend = new Backend(); double now = 0;
                 using (var session = new GameServicesSession(backend, Catalog(), () => store.Total, () => now, () => true))
                 {
@@ -299,11 +378,237 @@ namespace PickDoll.Checks
                     foreach (var send in backend.Sends.ToArray()) send.Callback(true);
                     session.RetryAchievements(); session.Tick();
                     Require(store.Total == 231 && store.CountFor("rabbit") == 231 && store.Error == null, "legacy collection changed");
-                    Require(original.SequenceEqual(File.ReadAllBytes(path)) && backup.SequenceEqual(File.ReadAllBytes(path + ".bak")), "primary or backup was written by achievement sync");
+                    Require(original.SequenceEqual(File.ReadAllBytes(path)) && backup.SequenceEqual(File.ReadAllBytes(path + ".bak")), "version 1 primary or backup was changed during migration/sync");
+                    Require(File.Exists(migratedPath) && store.Total == 231, "version 1 progress was not migrated to version 2");
                     Require(!File.Exists(path + ".tmp"), "achievement sync created a collection temp file");
                 }
             }
-            finally { File.Delete(path); File.Delete(path + ".bak"); Directory.Delete(directory); }
+            finally
+            {
+                DeleteIsolatedTestTree(directory);
+            }
+        }
+
+        static void WeekEighteenProbeArguments()
+        {
+            const string arg = "--pickdoll-week18-savedgames-probe=";
+            const string slot = "pickdoll_week18_test_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            Require(WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "write|" + slot }, true, out var op, out var parsedSlot, out var nonce) &&
+                op == "write" && parsedSlot == slot && nonce.Length == 0, "valid A write arguments were rejected");
+            Require(WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "read|" + slot }, true, out op, out parsedSlot, out nonce) &&
+                op == "read" && parsedSlot == slot && nonce.Length == 0, "B read still requires the private challenge");
+            Require(!WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "read|" + slot + "|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }, true, out _, out _, out _), "B could receive the private challenge");
+            Require(!WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "read|../collection-v2.json" }, true, out _, out _, out _), "non-dedicated slot path was accepted");
+            Require(!WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "read|" + slot, arg + "read|" + slot }, true, out _, out _, out _), "duplicate probe flags were accepted");
+            Require(!WeekEighteenSavedGamesProbe.TryParse(new[] { "PickDoll", arg + "read|" + slot }, false, out _, out _, out _), "non-debug probe execution was accepted");
+            Require(WeekEighteenSavedGamesProbe.TryParsePayload("observe|" + slot, true, out op, out parsedSlot) && op == "observe" && parsedSlot == slot,
+                "valid direct observer payload was rejected");
+            Require(!WeekEighteenSavedGamesProbe.TryParsePayload("observe|" + slot, false, out _, out _), "observer operation was accepted on the service command-line path");
+            var none = WeekEighteenSavedGamesProbe.DirectIntentDecision.None;
+            var observe = WeekEighteenSavedGamesProbe.DirectIntentDecision.Observe;
+            var liveWrite = WeekEighteenSavedGamesProbe.DirectIntentDecision.LiveWrite;
+            var liveRead = WeekEighteenSavedGamesProbe.DirectIntentDecision.LiveRead;
+            var reject = WeekEighteenSavedGamesProbe.DirectIntentDecision.Reject;
+            var missingType = WeekEighteenSavedGamesProbe.IntentExtraValueType.Missing;
+            var booleanType = WeekEighteenSavedGamesProbe.IntentExtraValueType.Boolean;
+            var stringType = WeekEighteenSavedGamesProbe.IntentExtraValueType.String;
+            var otherType = WeekEighteenSavedGamesProbe.IntentExtraValueType.Other;
+            Require(WeekEighteenSavedGamesProbe.ClassifyIntentExtraValueType("java.lang.Boolean") == booleanType &&
+                WeekEighteenSavedGamesProbe.ClassifyIntentExtraValueType("java.lang.String") == stringType &&
+                WeekEighteenSavedGamesProbe.ClassifyIntentExtraValueType("java.lang.Integer") == otherType &&
+                WeekEighteenSavedGamesProbe.ClassifyIntentExtraValueType(null) == otherType,
+                "boxed Java class names were not classified exactly");
+            Require(WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(missingType, missingType, missingType),
+                "ordinary launch with no probe extras failed boxed-type validation");
+            Require(WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(booleanType, stringType, missingType) &&
+                WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(booleanType, stringType, booleanType),
+                "valid marker/data types or an optional typed live flag were rejected");
+            Require(!WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(stringType, stringType, missingType) &&
+                !WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(booleanType, booleanType, missingType) &&
+                !WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(booleanType, stringType, stringType) &&
+                !WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(booleanType, stringType, otherType),
+                "wrong boxed type for marker, data, or live was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot, false, false, true, false,
+                    WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(stringType, stringType, missingType), out _, out _) == reject &&
+                WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, null, false, false, true, false,
+                    WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(booleanType, booleanType, missingType), out _, out _) == reject &&
+                WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "write|" + slot, true, true, true, false,
+                    WeekEighteenSavedGamesProbe.AreDirectIntentExtraTypesValid(booleanType, stringType, stringType), out _, out _) == reject,
+                "runtime extra-type validation result did not reject each wrong boxed type");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(false, false, false, null, false, false, true, false, true, out _, out _) == none,
+                "ordinary Android launch was treated as a probe request");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot, false, false, false, false, true, out _, out _) == none,
+                "non-Development launch was changed by a direct request extra");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot, false, false, true, false, true, out _, out _) == observe,
+                "valid observer request was rejected without a live flag");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot, true, false, true, false, true, out _, out _) == observe,
+                "valid observer request was rejected with an explicit false live flag");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "write|" + slot, true, true, true, false, true, out _, out _) == liveWrite,
+                "valid explicitly live write request was rejected");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "read|" + slot, true, true, true, false, true, out _, out _) == liveRead,
+                "valid explicitly live read request was rejected");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "write|" + slot, false, false, true, false, true, out _, out _) == reject,
+                "write request without live=true was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "write|" + slot, true, false, true, false, true, out _, out _) == reject,
+                "write request with explicit live=false was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "read|" + slot, true, false, true, false, true, out _, out _) == reject,
+                "read request with explicit live=false was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot, true, true, true, false, true, out _, out _) == reject,
+                "observer request with contradictory live=true was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(false, false, true, "observe|" + slot, false, false, true, false, true, out _, out _) == reject,
+                "payload without an explicit marker was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, false, true, "observe|" + slot, false, false, true, false, true, out _, out _) == reject,
+                "false request marker was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, false, null, false, false, true, false, true, out _, out _) == reject,
+                "marker without payload was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "observe|" + slot + "|extra", false, false, true, false, true, out _, out _) == reject,
+                "duplicate or unknown payload fields were accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "unknown|" + slot, true, true, true, false, true, out _, out _) == reject &&
+                WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "read|../collection-v2.json", true, true, true, false, true, out _, out _) == reject,
+                "unknown operation or non-dedicated slot was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "read|" + slot, true, true, true, true, true, out _, out _) == reject,
+                "direct Intent mixed with command-line probe arguments was accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(true, true, true, "read|" + slot, true, true, true, false, false, out _, out _) == reject,
+                "malformed extra value types were accepted");
+            Require(WeekEighteenSavedGamesProbe.ResolveDirectIntentRequest(false, false, false, null, true, true, true, false, true, out _, out _) == reject,
+                "live flag without marker and payload was accepted");
+            Require(WeekEighteenSavedGamesProbe.ApplyPreflightResult(liveWrite, false) == reject &&
+                WeekEighteenSavedGamesProbe.ApplyPreflightResult(liveRead, false) == reject &&
+                WeekEighteenSavedGamesProbe.ApplyPreflightResult(observe, false) == reject,
+                "failed root/write preflight did not latch rejection");
+            Require(WeekEighteenSavedGamesProbe.SuppressesSceneFor(WeekEighteenSavedGamesProbe.ApplyPreflightResult(liveWrite, false)),
+                "failed live preflight could fall through to auth startup");
+            Require(WeekEighteenSavedGamesProbe.ApplyPreflightResult(liveWrite, true) == liveWrite &&
+                WeekEighteenSavedGamesProbe.ApplyPreflightResult(liveRead, true) == liveRead,
+                "successful live preflight changed the selected service operation");
+            Require(WeekEighteenSavedGamesProbe.SuppressesSceneFor(observe) && WeekEighteenSavedGamesProbe.SuppressesSceneFor(reject) &&
+                !WeekEighteenSavedGamesProbe.SuppressesSceneFor(liveWrite) && !WeekEighteenSavedGamesProbe.SuppressesSceneFor(liveRead) &&
+                !WeekEighteenSavedGamesProbe.SuppressesSceneFor(none),
+                "scene startup suppression did not match None/Observe/Live/Reject flow");
+        }
+
+        static void WeekEighteenPathIsolation()
+        {
+            Require(WeekSeventeenCheckIsolation.Requested, "runner did not enable isolated storage mode");
+            Require(WeekSeventeenCheckIsolation.IsIsolatedPath(WeekSeventeenCheckIsolation.Root), "generated temporary root was rejected");
+            Require(WeekSeventeenCheckIsolation.IsPathWithinBase(WeekSeventeenCheckIsolation.Root, WeekSeventeenCheckIsolation.RootBase) &&
+                WeekSeventeenCheckIsolation.IsPathWithinBase(Path.Combine(WeekSeventeenCheckIsolation.Root, "diagnostics"), WeekSeventeenCheckIsolation.RootBase),
+                "selected root or its diagnostics child escaped the selected base");
+            Require(!WeekSeventeenCheckIsolation.IsIsolatedPath(WeekSeventeenCheckIsolation.Root + "-outside") &&
+                !WeekSeventeenCheckIsolation.IsIsolatedPath(Path.Combine(WeekSeventeenCheckIsolation.Root, "..", "sibling")),
+                "lookalike sibling or parent traversal escaped the isolated run root");
+            Require(!WeekSeventeenCheckIsolation.IsPathWithinBase(WeekSeventeenCheckIsolation.RootBase + "-outside", WeekSeventeenCheckIsolation.RootBase) &&
+                !WeekSeventeenCheckIsolation.IsPathWithinBase(Path.Combine(WeekSeventeenCheckIsolation.RootBase, "..", "escape"), WeekSeventeenCheckIsolation.RootBase),
+                "lookalike sibling or parent traversal escaped the selected base boundary");
+            Require(WeekSeventeenCheckIsolation.IsIsolatedPath(CollectionStore.DefaultPath), "default collection path escaped the run root");
+            bool rejected = false;
+            try { new CollectionStore(Path.Combine(Path.GetTempPath(), "PickDoll-Week18-Escape-" + Guid.NewGuid().ToString("N"), "collection-v2.json")); }
+            catch (InvalidOperationException) { rejected = true; }
+            Require(rejected, "explicit store path outside the current run root was accepted");
+            string marker = WeekEighteenSavedGamesProbe.FormatPreflightFailureMarker("pending_write", "app_cache", "UnauthorizedAccessException");
+            Require(marker == "stage=pending_write path_category=app_cache exception=UnauthorizedAccessException" &&
+                !marker.Contains(WeekSeventeenCheckIsolation.Root) &&
+                WeekEighteenSavedGamesProbe.FormatPreflightFailureMarker("/raw/private/path", "/raw/cache", "IOException") ==
+                    "stage=unknown path_category=unknown exception=IOException",
+                "preflight failure marker did not retain only bounded stage/category/type fields");
+        }
+
+        static void WeekEighteenOwnerGates()
+        {
+            string ownerA = CollectionStore.AccountOwnerKey("gate-account-A");
+            string ownerB = CollectionStore.AccountOwnerKey("gate-account-B");
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "owner-gate-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var store = new CollectionStore(Path.Combine(directory, "collection-v2.json"));
+                Require(store.SetActiveOwner(ownerA), "test owner could not be selected");
+                Require(!store.HasUnreviewedCloudConflict(ownerA) && !store.CanAcknowledgeCloudConflictReview(ownerA), "new owner without conflict files was treated as review-required");
+                var left = Encoding.UTF8.GetBytes("{\"schema\":1,\"receipts\":[{\"ticket\":\"gate\",\"species\":\"rabbit\"}]}");
+                var right = Encoding.UTF8.GetBytes("{\"schema\":1,\"receipts\":[{\"ticket\":\"gate\",\"species\":\"bear\"}]}");
+                Require(store.PreserveCloudConflict(ownerA, left, right).Length > 0, "owner gate conflict was not archived");
+                Require(GameServicesController.CanReviewCloudConflict(store, true, ownerA), "matching authenticated owner could not review");
+                Require(!GameServicesController.CanReviewCloudConflict(store, false, ownerA), "unauthenticated review was allowed");
+                Require(!GameServicesController.CanReviewCloudConflict(store, true, ownerB), "different account could review this owner's conflict");
+                Require(GameServicesController.IsCurrentSavedGamesResponse(3, 3, true, ownerA, ownerA, ownerA), "current matching response was rejected");
+                Require(!GameServicesController.IsCurrentSavedGamesResponse(2, 3, true, ownerA, ownerA, ownerA), "late response generation was accepted");
+                Require(!GameServicesController.IsCurrentSavedGamesResponse(3, 3, true, ownerB, ownerA, ownerA), "account-mismatched response was accepted");
+                Require(store.SetActiveOwner(ownerB), "second test owner could not be selected");
+                int addedBefore = store.Total;
+                bool responseAllowed = GameServicesController.IsCurrentSavedGamesResponse(3, 3, true, ownerB, ownerB, ownerA);
+                if (responseAllowed) store.MergeCloudSnapshot("{\"schema\":1,\"receipts\":[{\"ticket\":\"gate\",\"species\":\"rabbit\"}]}", out _);
+                Require(!responseAllowed && store.Total == addedBefore,
+                    "mismatched or duplicate response altered active local progress");
+            }
+            finally
+            {
+                DeleteIsolatedTestTree(directory);
+            }
+        }
+
+        static void WeekEighteenMissingConflictDirectory()
+        {
+            string owner = CollectionStore.AccountOwnerKey("missing-conflict-directory");
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "missing-conflict-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var store = new CollectionStore(Path.Combine(directory, "collection-v2.json"));
+                Require(store.SetActiveOwner(owner), "test owner could not be selected");
+                Require(!store.HasUnreviewedCloudConflict(owner) && !store.CanAcknowledgeCloudConflictReview(owner), "absent conflict directory was treated as an IO error");
+                string conflictRoot = Path.Combine(directory, "conflicts");
+                Directory.CreateDirectory(conflictRoot);
+                File.WriteAllText(Path.Combine(conflictRoot, owner), "not a directory");
+                Require(store.HasUnreviewedCloudConflict(owner) && !store.CanAcknowledgeCloudConflictReview(owner), "an IO/path-type error was treated as no conflict");
+            }
+            finally { DeleteIsolatedTestTree(directory); }
+        }
+
+        static void WeekEighteenControllerConflictReview()
+        {
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "controller-conflict-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            var store = new CollectionStore(Path.Combine(directory, "collection-v2.json"));
+            string owner = CollectionStore.AccountOwnerKey("controller-conflict-owner");
+            Require(store.SetActiveOwner(owner), "synthetic owner could not be selected");
+            var auth = new Backend(); auth.CurrentPlayerId = "controller-conflict-owner";
+            var session = new GameServicesSession(auth, Catalog(), () => store.Total, () => 0, () => true);
+            session.SignIn(false); auth.CompleteAuth(0, player: "controller-conflict-owner"); session.Tick();
+            var gameObject = new UnityEngine.GameObject("week18-controller-check");
+            try
+            {
+                var receiver = gameObject.AddComponent<PrizeReceiver>();
+                typeof(PrizeReceiver).GetField("<Store>k__BackingField", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(receiver, store);
+                var controller = gameObject.AddComponent<GameServicesController>();
+                var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                typeof(GameServicesController).GetField("receiver", flags).SetValue(controller, receiver);
+                typeof(GameServicesController).GetField("savedGames", flags).SetValue(controller, new ConflictSyncBackend());
+                typeof(GameServicesController).GetField("<Session>k__BackingField", flags).SetValue(controller, session);
+                var startSync = typeof(GameServicesController).GetMethod("StartSavedGamesSync", flags);
+                startSync.Invoke(controller, null);
+                Require(controller.SavedGamesNeedsReview && controller.CanAcknowledgeSavedGamesReview, "preserved conflict did not reach review action");
+                Require(!controller.SavedGamesMessage.Contains(owner) && !controller.SavedGamesMessage.Contains(directory), "user message exposed owner or local path");
+                Require(!File.Exists(Path.Combine(directory, "conflicts", owner, ".blocked")), "successful archive was incorrectly blocked");
+                controller.MainAction();
+                Require(!controller.SavedGamesNeedsReview && store.HasUnreviewedCloudConflict(owner) == false, "review action did not acknowledge the archive");
+                startSync.Invoke(controller, null);
+                object syncBusy = typeof(GameServicesController).GetField("syncBusy", flags).GetValue(controller);
+                Require(syncBusy is bool && (bool)syncBusy, "review action did not queue a fresh retry");
+                Require(File.Exists(store.CloudConflictArchivePath(owner)), "retry removed the recovery archive");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(gameObject);
+                session.Dispose();
+                DeleteIsolatedTestTree(directory);
+            }
+        }
+
+        static void DeleteIsolatedTestTree(string directory)
+        {
+            if (!WeekSeventeenCheckIsolation.IsWithinRunRoot(directory))
+                throw new InvalidOperationException("Refusing to clean outside the generated synthetic test root.");
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
         }
         [UnityEditor.MenuItem("PickDoll/Week 17/Validate Game Services")]
         public static void Run()

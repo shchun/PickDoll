@@ -19,6 +19,7 @@ namespace PickDoll
         public float MaximumAnchorError { get; private set; }
         void Start()
         {
+            if (WeekSeventeenCheckIsolation.SuppressSceneStartup) return;
             previous = cycle.Phase;
             LocalDiagnostics.Write("session_start", "version=" + Application.version + " platform=" + Application.platform);
             cycle.receiver.Acquired += Acquired;
