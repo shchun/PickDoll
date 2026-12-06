@@ -317,6 +317,7 @@ namespace PickDoll.Checks
             Case("legacy_v1_primary_and_backup_remain_byte_identical", LegacyStore);
             Case("week18_migration_owner_separation_and_receipt_union", WeekEighteenCollection);
             Case("week19_account_choice_restart_and_reverse_offline_union", WeekNineteenCollectionRestart);
+            Case("week19_manual_sync_rejects_each_blocked_condition", WeekNineteenManualSyncGates);
             Case("week19_controller_achievement_owner_gate", WeekNineteenAchievementOwnerGate);
             Case("week19_backup_failure_respects_primary_commit", WeekNineteenBackupFailure);
             Case("week18_probe_arguments_fail_closed_and_hide_read_challenge", WeekEighteenProbeArguments);
@@ -335,6 +336,36 @@ namespace PickDoll.Checks
             return failures == 0 ? 0 : 1;
         }
 #if UNITY_EDITOR
+        static void WeekNineteenManualSyncGates()
+        {
+            bool Allowed(bool owner = true, bool choice = false, bool online = true, bool review = false,
+                bool queued = false, bool busy = false, bool blocked = false) =>
+                GameServicesController.CanRequestManualSync(owner, choice, online, review, queued, busy, blocked);
+            Require(Allowed() && !Allowed(owner: false) && !Allowed(choice: true) && !Allowed(online: false) &&
+                !Allowed(review: true) && !Allowed(queued: true) && !Allowed(busy: true) && !Allowed(blocked: true),
+                "manual sync admitted a blocked request");
+            Require(!GameServicesController.IsCurrentSavedGamesResponse(1, 2, true, "owner", "owner", "owner") &&
+                !GameServicesController.IsCurrentSavedGamesResponse(1, 1, true, "other", "other", "owner"),
+                "late or different-owner sync callback was accepted");
+        }
+
+        sealed class SnapshotSyncBackend : ISavedGamesBackend
+        {
+            public bool SavedGamesAvailable => true;
+            public string ReadSnapshot;
+            public void SynchronizeCollection(string snapshot, Func<byte[], byte[], string> preserve, Action<SavedGamesSyncResult> completed)
+            {
+                bool ok = CollectionStore.TryMergeCloudSnapshots(Encoding.UTF8.GetBytes(snapshot), Encoding.UTF8.GetBytes(ReadSnapshot), out var merged);
+                completed(new SavedGamesSyncResult
+                {
+                    Status = ok ? SavedGamesSyncStatus.Success : SavedGamesSyncStatus.Failed,
+                    SnapshotJson = ok ? Encoding.UTF8.GetString(merged) : null
+                });
+            }
+            public void RunSyntheticProbe(string operation, string slot, string nonce, Action<SavedGamesSyncResult> completed) =>
+                throw new NotSupportedException();
+        }
+
         static void WeekNineteenAchievementOwnerGate()
         {
             string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "owner-gate-" + Guid.NewGuid().ToString("N"));
@@ -469,11 +500,26 @@ namespace PickDoll.Checks
                 Require(first.TryRestoreAccountChoice(owner, out bool connected) && connected && first.Total == 1, "confirmed owner did not restore");
                 Require(second.TryRestoreAccountChoice(owner, out _), "second owner did not restore");
 
+                string stale = first.ExportActiveCloudSnapshot();
                 Require(first.Commit("offline-a", "rabbit", out _) && second.Commit("offline-b", "cat", out _), "offline writes failed");
-                string beforeA = first.ExportActiveCloudSnapshot(), beforeB = second.ExportActiveCloudSnapshot();
-                Require(first.MergeCloudSnapshot(beforeB, out int fromB) && fromB == 1, "B to A union failed");
-                Require(second.MergeCloudSnapshot(beforeA, out int fromA) && fromA == 1, "A to B union failed");
-                Require(first.MergeCloudSnapshot(beforeB, out int replayed) && replayed == 0 &&
+                var backend = new SnapshotSyncBackend();
+                int Sync(CollectionStore store, string returned)
+                {
+                    backend.ReadSnapshot = returned;
+                    int added = -1;
+                    backend.SynchronizeCollection(store.ExportActiveCloudSnapshot(), null, result =>
+                    {
+                        Require(result.Status == SavedGamesSyncStatus.Success &&
+                            store.MergeCloudSnapshot(result.SnapshotJson, out added), "fake SDK result was not applied");
+                    });
+                    return added;
+                }
+                Require(Sync(second, stale) == 0 && Sync(first, stale) == 0 && first.Total == 2 && second.Total == 2,
+                    "stale SDK read lost local progress or fabricated convergence");
+                string beforeB = second.ExportActiveCloudSnapshot();
+                Require(Sync(first, beforeB) == 1, "B to A union failed");
+                Require(Sync(second, first.ExportActiveCloudSnapshot()) == 1, "A to B union failed");
+                Require(Sync(first, beforeB) == 0 &&
                     first.Total == 3 && second.Total == 3 && first.CountFor("cat") == 1 && second.CountFor("rabbit") == 1,
                     "offline arrivals did not converge or replay changed totals");
                 Require(first.ConfirmAccountChoice(owner, true, out int reconnected) && reconnected == 0, "reconnecting duplicated guest data");
@@ -791,6 +837,8 @@ namespace PickDoll.Checks
                 object syncBusy = typeof(GameServicesController).GetField("syncBusy", flags).GetValue(controller);
                 Require(syncBusy is bool && (bool)syncBusy, "review action did not queue a fresh retry");
                 Require(File.Exists(store.CloudConflictArchivePath(owner)), "retry removed the recovery archive");
+                // The fake deliberately leaves its second request pending and never writes.
+                typeof(GameServicesController).GetField("syncBusy", flags).SetValue(controller, false);
             }
             finally
             {

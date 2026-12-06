@@ -15,9 +15,13 @@ namespace PickDoll
         public bool NeedsAccountChoice => !string.IsNullOrEmpty(pendingAccountKey);
         public bool IsAccountCollectionActive => Session != null && Session.IsAuthenticated &&
             receiver?.Store != null && receiver.Store.ActiveOwner == Session.AccountKey;
-        public bool SavedGamesNeedsRetry => retryOnReconnect && !reviewRequiredOwners.Contains(Session != null ? Session.AccountKey : "");
+        public bool CanManuallySync => CanRequestManualSync(IsAccountCollectionActive, NeedsAccountChoice,
+            Application.internetReachability != NetworkReachability.NotReachable, SavedGamesNeedsReview,
+            syncQueued, syncBusy, syncBlockedUntilRestart);
+        public bool SavedGamesSyncPending => syncQueued || syncBusy;
         public bool SavedGamesNeedsReview => Session != null && Session.IsAuthenticated && reviewRequiredOwners.Contains(Session.AccountKey);
-        public bool CanAcknowledgeSavedGamesReview => SavedGamesNeedsReview && reviewAcknowledgementAvailableOwners.Contains(Session.AccountKey);
+        public bool CanAcknowledgeSavedGamesReview => !syncBlockedUntilRestart && !SavedGamesSyncPending &&
+            SavedGamesNeedsReview && reviewAcknowledgementAvailableOwners.Contains(Session.AccountKey);
         public string SavedGamesMessage { get; private set; } = "Guest collection stays on this device.";
         public string CollectionBackupWarning => receiver?.Store?.BackupWarning;
         public int GetGuestTotal() => receiver != null && receiver.Store != null ? receiver.Store.GuestTotal : 0;
@@ -27,6 +31,8 @@ namespace PickDoll
         ISavedGamesBackend savedGames;
         string pendingAccountKey = "";
         bool syncQueued, syncBusy, retryOnReconnect, lastOnline;
+        bool manualSyncQueued;
+        static bool syncBlockedUntilRestart;
         bool probeStarted, probeInFlight;
         readonly HashSet<string> reviewRequiredOwners = new HashSet<string>(StringComparer.Ordinal);
         readonly HashSet<string> reviewAcknowledgementAvailableOwners = new HashSet<string>(StringComparer.Ordinal);
@@ -44,6 +50,10 @@ namespace PickDoll
         public static bool IsCurrentSavedGamesResponse(int responseGeneration, int currentGeneration, bool authenticated,
             string sessionOwner, string activeOwner, string requestOwner) =>
             responseGeneration == currentGeneration && authenticated && !string.IsNullOrEmpty(requestOwner) && sessionOwner == requestOwner && activeOwner == requestOwner;
+
+        public static bool CanRequestManualSync(bool matchingOwner, bool choicePending, bool online,
+            bool reviewRequired, bool queued, bool busy, bool blocked) =>
+            matchingOwner && !choicePending && online && !reviewRequired && !queued && !busy && !blocked;
 
         void Start()
         {
@@ -120,7 +130,10 @@ namespace PickDoll
             if (syncBusy && Time.realtimeSinceStartupAsDouble >= syncDeadline)
             {
                 syncBusy = false; syncQueued = false; syncGeneration++;
-                retryOnReconnect = true; SavedGamesMessage = "Saved Games timed out. Local progress is safe; retry manually.";
+                syncBlockedUntilRestart = true;
+                retryOnReconnect = false;
+                SavedGamesMessage = "Saved Games timed out. Local progress is safe. Restart before trying again.";
+                LocalDiagnostics.Write("saved_games", "stage=timeout");
             }
             if (syncQueued && !syncBusy && Time.realtimeSinceStartupAsDouble >= syncAt) StartSavedGamesSync();
             if (lastState != Session.State)
@@ -158,6 +171,7 @@ namespace PickDoll
             if (!store.IsGuestActive && store.ActiveOwner != accountKey)
             {
                 store.SetGuestActive();
+                if (syncBusy) syncBlockedUntilRestart = true;
                 syncQueued = syncBusy = retryOnReconnect = false;
                 syncGeneration++;
                 SavedGamesMessage = "Guest play is active. Previously connected account records remain separate.";
@@ -230,17 +244,28 @@ namespace PickDoll
             return true;
         }
 
-        void QueueSavedGamesSync(double delay)
+        void QueueSavedGamesSync(double delay, bool manual = false)
         {
+            if (syncBlockedUntilRestart) return;
             if (Session == null || !Session.IsAuthenticated || NeedsAccountChoice || receiver.Store == null || receiver.Store.ActiveOwner != Session.AccountKey) return;
             if (MarkCloudReviewRequired(Session.AccountKey)) return;
+            if (syncQueued) return;
+            manualSyncQueued = manual;
             syncQueued = true; syncAt = Time.realtimeSinceStartupAsDouble + Math.Max(0, delay);
         }
 
         void StartSavedGamesSync()
         {
+            if (syncBusy || syncBlockedUntilRestart) return;
+            bool manual = manualSyncQueued;
             syncQueued = false;
+            manualSyncQueued = false;
             if (!IsAccountCollectionActive || NeedsAccountChoice) return;
+            if (manual && Application.internetReachability == NetworkReachability.NotReachable)
+            {
+                SavedGamesMessage = "Still offline. Local progress is safe. Try again when online.";
+                return;
+            }
             if (savedGames == null || !savedGames.SavedGamesAvailable || Session == null || !Session.IsAuthenticated)
             { retryOnReconnect = true; SavedGamesMessage = "Saved Games unavailable. Local progress is safe; retry when connected."; return; }
             var owner = Session.AccountKey;
@@ -251,15 +276,19 @@ namespace PickDoll
             syncDeadline = Time.realtimeSinceStartupAsDouble + SavedGamesRequestTimeout;
             syncBusy = true; SavedGamesMessage = "Syncing account collection…";
             savedGames.SynchronizeCollection(snapshot,
-                (original, unmerged) => receiver.Store.PreserveCloudConflict(owner, original, unmerged),
-                result => HandleSavedGamesSyncResult(generation, owner, result));
+                (original, unmerged) => IsActiveSync(generation, owner)
+                    ? receiver.Store.PreserveCloudConflict(owner, original, unmerged) : "",
+                result => HandleSavedGamesSyncResult(generation, owner, result, manual));
         }
 
-        void HandleSavedGamesSyncResult(int generation, string owner, SavedGamesSyncResult result)
+        bool IsActiveSync(int generation, string owner) => syncBusy && Session != null && receiver?.Store != null &&
+            IsCurrentSavedGamesResponse(generation, syncGeneration, Session.IsAuthenticated, Session.AccountKey, receiver.Store.ActiveOwner, owner);
+
+        void HandleSavedGamesSyncResult(int generation, string owner, SavedGamesSyncResult result, bool manual)
         {
-                if (generation != syncGeneration) return;
+                if (!IsActiveSync(generation, owner)) return;
                 syncBusy = false;
-                if (Session == null || !IsCurrentSavedGamesResponse(generation, syncGeneration, Session.IsAuthenticated, Session.AccountKey, receiver.Store.ActiveOwner, owner)) return;
+                syncGeneration++;
                 if (result == null || result.Status != SavedGamesSyncStatus.Success || string.IsNullOrEmpty(result.SnapshotJson))
                 {
                     if (result != null && result.RequiresReview)
@@ -278,25 +307,32 @@ namespace PickDoll
                             SavedGamesMessage = "A cloud conflict could not be safely saved for review. Your local collection is preserved; retry is paused until support can review it.";
                         }
                     }
-                    else { retryOnReconnect = true; SavedGamesMessage = result?.Error ?? "Saved Games sync failed. Local progress is safe."; }
+                    else { retryOnReconnect = !manual; SavedGamesMessage = result?.Error ?? "Saved Games sync failed. Local progress is safe."; }
                     return;
                 }
                 if (!receiver.Store.MergeCloudSnapshot(result.SnapshotJson, out _))
                 {
-                    retryOnReconnect = true; SavedGamesMessage = "Cloud data could not be merged safely. Local progress is unchanged."; return;
+                    retryOnReconnect = !manual; SavedGamesMessage = "Cloud data could not be merged safely. Local progress is unchanged."; return;
                 }
-                retryOnReconnect = !CollectionStore.CloudSnapshotIncludes(result.SnapshotJson, receiver.Store.ExportActiveCloudSnapshot());
+                bool newerProgressPending = !CollectionStore.CloudSnapshotIncludes(result.SnapshotJson, receiver.Store.ExportActiveCloudSnapshot());
+                retryOnReconnect = !manual && newerProgressPending;
                 var guestSummary = guestConnectedToAccount ? "guest " + guestCountAtConnection + " connected" : "guest " + guestCountAtConnection + " kept separate";
-                SavedGamesMessage = result.LocalSyncStatus(retryOnReconnect) + " " +
+                SavedGamesMessage = result.LocalSyncStatus(newerProgressPending) + " " +
                     guestSummary + "; account local " + accountCountAtConnection + "; SDK snapshot " + result.CloudReceiptCountBeforeSync + "; account total " + receiver.Store.Total + " unique receipts." +
                     (result.ServerReadConfirmed ? " Service read confirmed." : " Read source is unconfirmed.");
                 if (retryOnReconnect) QueueSavedGamesSync(0);
         }
 
-        public void RetrySavedGames() => QueueSavedGamesSync(0);
+        public void RetrySavedGames()
+        {
+            if (!CanManuallySync) return;
+            retryOnReconnect = false;
+            QueueSavedGamesSync(0, manual: true);
+        }
         public bool ReviewConflictAndRetrySavedGames()
         {
-            if (Session == null || !Session.IsAuthenticated || receiver == null || receiver.Store == null) return false;
+            if (Session == null || !Session.IsAuthenticated || receiver == null || receiver.Store == null ||
+                syncBlockedUntilRestart || syncQueued || syncBusy) return false;
             string owner = Session.AccountKey;
             if (owner.Length == 0 || receiver.Store.ActiveOwner != owner || !receiver.Store.AcknowledgeCloudConflictReview(owner)) return false;
             reviewRequiredOwners.Remove(owner);
@@ -324,7 +360,8 @@ namespace PickDoll
         void OnDestroy()
         {
             if (receiver) receiver.Acquired -= Acquired;
-            syncBusy = false; syncGeneration++; probeGeneration++;
+            if (syncBusy) syncBlockedUntilRestart = true;
+            syncQueued = syncBusy = false; syncGeneration++; probeGeneration++;
             Session?.Dispose();
         }
     }
