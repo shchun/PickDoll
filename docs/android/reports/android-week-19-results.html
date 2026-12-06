@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PickDoll · 19주차 계정 컬렉션 복원·동기화 결과</title>
+<style>
+:root{color-scheme:light;--ink:#263630;--muted:#53685f;--green:#1e674e;--line:#d9e4dc;--paper:#fffefa}
+*{box-sizing:border-box}body{margin:0;background:#f4f1e8;color:var(--ink);font:16px/1.75 system-ui,"Malgun Gothic",sans-serif;word-break:keep-all}header,main,footer{max-width:1120px;margin:auto;padding:0 clamp(16px,4vw,36px)}header{padding-top:48px;padding-bottom:24px}h1{font-size:clamp(30px,5vw,48px);line-height:1.22;margin:10px 0 16px}h2{font-size:25px;margin:0 0 16px}h3{font-size:17px}p,ul,ol{margin:0 0 14px}a{color:var(--green);text-underline-offset:3px}.eyebrow,small,.note{color:var(--muted)}.eyebrow{font-weight:750;letter-spacing:.1em}.lead{font-size:19px;max-width:850px}nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:24px}nav a{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:4px 12px}section{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:clamp(16px,3vw,30px);margin-bottom:20px;scroll-margin-top:16px}.summary{background:#e6f2e9}.table{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:610px}th,td{padding:10px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}thead{background:#eef4ef}code{overflow-wrap:anywhere}footer{padding-bottom:32px}button{font:inherit;padding:4px 12px}details{margin:12px 0}summary{cursor:pointer;font-weight:650}@media print{body,section{background:white}header,main,footer{max-width:none;padding-inline:0}nav,button{display:none}section{border:0;padding:12px 0}.table{overflow:visible}table{min-width:0}tr{break-inside:avoid}}
+.report-hero{max-width:none;margin:32px 0 18px;padding:30px;background:#322539;color:#fff;border-radius:22px}
+.report-hero p{color:#efdeea;margin:0}
+.report-hero h1{font-size:clamp(27px,5vw,42px);line-height:1.3;margin:8px 0 12px}
+.report-links{margin:0 0 18px}
+@media(max-width:650px){.report-hero{margin-top:18px;padding:24px}}
+@media print{.report-hero{margin-top:0;background:white;color:var(--ink);border:1px solid var(--line)}.report-hero p{color:var(--muted)}}
+</style>
+</head>
+<body>
+<main>
+<header class="report-hero">
+<p>WEEK 19 / ANDROID / ISSUE #26</p>
+<h1>같은 계정으로 다시 열어<br>수집 기록을 복원했다.</h1>
+<p>계정 컬렉션 복원 · 일반 게임 동기화 · 재설치 검증</p>
+</header>
+<p class="report-links"><a href="../../index.html#android">문서 모음</a> · <a href="../plans/android-project-plan.html#week19-schedule">19주차 일정</a> · <a href="android-week-18-results.html">18주차 결과</a> · <button type="button" onclick="window.print()">인쇄 / PDF 저장</button></p>
+<nav aria-label="보고서 목차"><a href="#summary">결과</a><a href="#verification">검증 범위</a><a href="#known-issues">알려진 문제</a><a href="#references">공개 근거와 배포</a></nav>
+
+<section id="summary" class="summary">
+<h2>이번 차수 결과</h2>
+<p><strong>같은 계정으로 앱을 다시 열었을 때 계정 컬렉션이 복원됐다.</strong> 일반 게임 동기화에서 두 기기의 도감이 일치했고, 별도의 재설치 시험에서는 B 기기에서 기존 인형 2개를 복원했다.</p>
+<p>게스트 기록 연결 선택 복원과 수동 재동기화를 추가했다. 앱은 SDK의 저장 요청 수락과 상대 기기 반영 여부를 구분해 표시한다.</p>
+</section>
+
+<section id="verification">
+<h2>검증 범위</h2>
+<div class="table">
+<table>
+<thead><tr><th scope="col">검사</th><th scope="col">관측 결과</th></tr></thead>
+<tbody>
+<tr><th scope="row">로컬 검사와 Android 빌드</th><td><code>a8a3557</code> 기준 독립 세션 24건과 Unity 36건 통과. Android 빌드 정상 종료와 APK 서명 확인.</td></tr>
+<tr><th scope="row">같은 계정 재실행</th><td><code>09effc2</code> Fold5에서 인형 1개를 획득한 뒤 재실행했다. 연결 선택을 다시 요구하지 않았고 계정 컬렉션 1개를 복원했다.</td></tr>
+<tr><th scope="row">일반 게임 기기 간 동기화</th><td><code>09effc2</code>에서 B의 로컬 수집 수가 동기화 후 0개에서 1개로 바뀌었다. 두 기기 도감 모두 Carrot Bunny 1개를 표시했다.</td></tr>
+<tr><th scope="row">재설치 복원</th><td><code>a8a3557</code> 기준 B에서 앱을 삭제한 뒤 같은 APK를 재설치했다. 같은 계정으로 처음 실행했을 때 로컬 0개에서 토끼 1개와 곰 1개를 복원했다. SDK가 데이터를 읽은 직접 출처는 확인하지 못했다.</td></tr>
+<tr><th scope="row">실제 계정 전환</th><td>두 번째 등록 시험 계정이 없어 미실행. 로컬 계정 격리는 회귀 검사 범위에 포함했다.</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section id="known-issues">
+<h2>알려진 문제</h2>
+<p>두 기기가 각자 오프라인으로 인형을 획득한 뒤 B, A 순서로 다시 연결했을 때 기대한 3개로 수렴하지 않았다. 이 시험에서 기록 유실은 확인되지 않았다. 사용자 결정으로 이 시나리오를 후속 과제로 이월했다.</p>
+<p>SDK의 저장 요청 수락만으로는 다른 기기 반영 여부나 서버에 기록이 지속적으로 보존되는지 확인할 수 없다.</p>
+</section>
+
+<section id="references">
+<h2>공개 근거와 배포</h2>
+<ul>
+<li><a href="https://github.com/shchun/PickDoll/issues/26">19주차 이슈 #26</a>에서 스프린트 범위를 확인할 수 있다.</li>
+<li><a href="https://github.com/shchun/PickDoll/pull/27">제품 PR #27</a>에 검증 결과가 정리돼 있다. 제품 변경은 <code>main</code>에 병합됐다.</li>
+<li><a href="../plans/android-project-plan.html#schedule">Android 제작 일정</a>에 Play App Signing 설치본 복원 재검증이 24주차로 잡혀 있다.</li>
+</ul>
+<p>19주차 변경을 포함한 베타는 아직 출시되지 않았다. 배포용 빌드에 앞서 Android 버전 이름과 버전 코드를 확정한다.</p>
+</section>
+</main>
+</body>
+</html>
