@@ -34,6 +34,9 @@ namespace PickDoll
         public string LegacyPath { get; }
         public string Error { get; private set; }
         public string BackupWarning { get; private set; }
+#if UNITY_EDITOR
+        internal Action BeforePrimaryCommitForCheck { get; set; }
+#endif
         public bool RecoveredBackup { get; private set; }
         public int Total => ActiveReceipts.Count;
         public int GuestTotal => ReceiptsFor(GuestOwner).Count;
@@ -473,6 +476,9 @@ namespace PickDoll
 
         bool Persist(Save next)
         {
+            string backup = Path + ".bak";
+            string stagedBackup = backup + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            bool previousPrimaryStaged = false;
             try
             {
                 var directory = System.IO.Path.GetDirectoryName(Path);
@@ -480,40 +486,54 @@ namespace PickDoll
                 var bytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(next, true));
                 if (bytes.Length > MaxSaveBytes) { Error = "Collection save exceeds the supported size."; return false; }
                 using (var stream = new FileStream(Path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None)) { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
-                if (TryReadCurrent(Path, out _)) CopyBackupAtomically();
+                if (TryReadCurrent(Path, out _))
+                {
+                    File.Copy(Path, stagedBackup);
+                    previousPrimaryStaged = true;
+                }
+#if UNITY_EDITOR
+                BeforePrimaryCommitForCheck?.Invoke();
+#endif
                 if (File.Exists(Path)) File.Replace(Path + ".tmp", Path, null); else File.Move(Path + ".tmp", Path);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
-            { Error = "Collection save failed: " + e.Message; Debug.LogError(Error); return false; }
+            {
+                RemoveStagedBackup(stagedBackup);
+                Error = "Collection save failed: " + e.Message;
+                Debug.LogError(Error);
+                return false;
+            }
 
             // The primary is committed. A seed backup failure must not roll back in-memory state.
             Error = null;
             BackupWarning = null;
-            try { if (!File.Exists(Path + ".bak")) CopyBackupAtomically(); }
+            try
+            {
+                if (previousPrimaryStaged)
+                {
+                    if (File.Exists(backup)) File.Replace(stagedBackup, backup, null);
+                    else File.Move(stagedBackup, backup);
+                }
+                else if (!File.Exists(backup))
+                {
+                    File.Copy(Path, stagedBackup);
+                    File.Move(stagedBackup, backup);
+                }
+            }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
             {
-                BackupWarning = "Collection saved locally. Backup could not be created.";
+                BackupWarning = "Collection saved locally. Backup could not be updated.";
                 Debug.LogWarning(BackupWarning);
             }
+            finally { RemoveStagedBackup(stagedBackup); }
             return true;
         }
 
-        void CopyBackupAtomically()
+        static void RemoveStagedBackup(string stagedBackup)
         {
-            string backup = Path + ".bak";
-            string stagedBackup = backup + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                File.Copy(Path, stagedBackup);
-                if (File.Exists(backup)) File.Replace(stagedBackup, backup, null);
-                else File.Move(stagedBackup, backup);
-            }
-            finally
-            {
-                try { if (File.Exists(stagedBackup)) File.Delete(stagedBackup); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            }
+            try { if (File.Exists(stagedBackup)) File.Delete(stagedBackup); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         List<Receipt> ReceiptsFor(string owner) => data.owners.FirstOrDefault(x => x.owner == owner)?.receipts ?? new List<Receipt>();

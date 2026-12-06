@@ -132,7 +132,7 @@ namespace PickDoll
         }
         void Acquired(PrizeIdentity prize)
         {
-            Session?.Tick();
+            TickAccountSession();
             if (Session != null && Session.IsAuthenticated && receiver.Store != null && receiver.Store.ActiveOwner == Session.AccountKey)
                 QueueSavedGamesSync(2);
         }
@@ -147,7 +147,7 @@ namespace PickDoll
                 SavedGamesMessage = "Local collection save recovered. New guest/account progress is saved locally.";
         }
 
-        void TickAccountSession() => Session.Tick(!WeekEighteenSavedGamesProbe.Requested &&
+        void TickAccountSession() => Session?.Tick(!WeekEighteenSavedGamesProbe.Requested &&
             !NeedsAccountChoice && IsAccountCollectionActive);
 
         void PrepareAccount()

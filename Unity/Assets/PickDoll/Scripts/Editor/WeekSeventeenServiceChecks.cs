@@ -343,6 +343,18 @@ namespace PickDoll.Checks
                     typeof(GameServicesController).GetField("<Session>k__BackingField", flags).SetValue(controller, session);
                     var tick = typeof(GameServicesController).GetMethod("TickAccountSession", flags);
                     var prepare = typeof(GameServicesController).GetMethod("PrepareAccount", flags);
+                    var acquired = typeof(GameServicesController).GetMethod("Acquired", flags);
+                    receiver.Acquired += (Action<PrizeIdentity>)Delegate.CreateDelegate(typeof(Action<PrizeIdentity>), controller, acquired);
+                    receiver.prizes = Array.Empty<UnityEngine.Rigidbody>();
+                    var prize = host.AddComponent<PrizeIdentity>();
+                    var entered = typeof(PrizeIdentity).GetProperty("EnteredChute");
+                    void Acquire()
+                    {
+                        prize.Rearm();
+                        entered.SetValue(prize, true);
+                        receiver.TouchPickupFloor(prize);
+                        Require(prize.Delivered, "pickup did not raise the acquisition path");
+                    }
                     for (int i = 0; i < 10; i++) Require(store.Commit("guest-" + i, "bear", out _), "guest seed failed");
 
                     session.SignIn(false);
@@ -354,17 +366,19 @@ namespace PickDoll.Checks
                     tick.Invoke(controller, null);
                     prepare.Invoke(controller, null);
                     tick.Invoke(controller, null);
+                    Acquire();
                     Require(controller.NeedsAccountChoice && backend.SendCalls == 0, "unconfirmed guest total sent an achievement");
                     Require(controller.ChooseAccount(false) && store.Total == 0, "keep-separate choice used guest receipts");
                     tick.Invoke(controller, null);
+                    Acquire();
                     Require(backend.SendCalls == 0, "keep-separate choice awarded guest progress");
 
                     string other = CollectionStore.AccountOwnerKey("owner-b");
                     Require(store.ConfirmAccountChoice(other, true, out _), "different owner seed failed");
-                    tick.Invoke(controller, null);
+                    Acquire();
                     Require(backend.SendCalls == 0, "different active owner sent an achievement");
                     Require(store.ConfirmAccountChoice(session.AccountKey, true, out _), "confirmed merge failed");
-                    tick.Invoke(controller, null);
+                    Acquire();
                     Require(backend.SendCalls == 1, "matching and confirmed owner did not send earned achievement");
                 }
                 finally
@@ -395,10 +409,23 @@ namespace PickDoll.Checks
                 string protectedPath = Path.Combine(directory, "protected.json");
                 var protectedStore = new CollectionStore(protectedPath);
                 Require(protectedStore.Commit("existing", "cat", out _), "primary/backup seed failed");
+                Require(protectedStore.Commit("newer-primary", "bear", out _), "distinct primary seed failed");
                 byte[] original = File.ReadAllBytes(protectedPath);
                 byte[] originalBackup = File.ReadAllBytes(protectedPath + ".bak");
-                Directory.CreateDirectory(protectedPath + ".tmp");
-                Require(!protectedStore.Commit("blocked", "bear", out _) && protectedStore.Total == 1 &&
+                Require(!original.SequenceEqual(originalBackup), "fixture primary and backup must differ");
+                bool injected = false;
+                var injection = typeof(CollectionStore).GetProperty("BeforePrimaryCommitForCheck",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                injection.SetValue(protectedStore, (Action)(() =>
+                {
+                    string staged = Directory.GetFiles(directory, "protected.json.bak.*.tmp").Single();
+                    Require(original.SequenceEqual(File.ReadAllBytes(staged)), "previous primary was not staged");
+                    Require(originalBackup.SequenceEqual(File.ReadAllBytes(protectedPath + ".bak")), "live backup changed before primary commit");
+                    injected = true;
+                    throw new IOException("synthetic failure before publishing primary");
+                }));
+                Require(!protectedStore.Commit("blocked", "bear", out _) && injected && protectedStore.Total == 2 &&
+                    protectedStore.Error != null && protectedStore.BackupWarning == null &&
                     original.SequenceEqual(File.ReadAllBytes(protectedPath)) &&
                     originalBackup.SequenceEqual(File.ReadAllBytes(protectedPath + ".bak")),
                     "pre-commit failure changed primary, backup, or in-memory collection");
