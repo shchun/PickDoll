@@ -3,6 +3,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+#if UNITY_EDITOR
+using GooglePlayGames.BasicApi;
+using GooglePlayGames.BasicApi.SavedGame;
+#endif
 
 namespace PickDoll.Checks
 {
@@ -49,7 +53,7 @@ namespace PickDoll.Checks
         {
             public bool SavedGamesAvailable => true;
             public int Calls;
-            public void SynchronizeCollection(string snapshot, Func<byte[], byte[], string> preserveConflict, Action<SavedGamesSyncResult> completed)
+            public void SynchronizeCollection(string snapshot, Func<bool> isCurrent, Func<byte[], byte[], string> preserveConflict, Action<SavedGamesSyncResult> completed)
             {
                 Calls++;
                 if (Calls == 1)
@@ -318,6 +322,7 @@ namespace PickDoll.Checks
             Case("week18_migration_owner_separation_and_receipt_union", WeekEighteenCollection);
             Case("week19_account_choice_restart_and_reverse_offline_union", WeekNineteenCollectionRestart);
             Case("week19_manual_sync_rejects_each_blocked_condition", WeekNineteenManualSyncGates);
+            Case("week19_late_sdk_callbacks_do_not_submit_followups", WeekNineteenLateSdkCallbacks);
             Case("week19_controller_achievement_owner_gate", WeekNineteenAchievementOwnerGate);
             Case("week19_backup_failure_respects_primary_commit", WeekNineteenBackupFailure);
             Case("week18_probe_arguments_fail_closed_and_hide_read_challenge", WeekEighteenProbeArguments);
@@ -336,6 +341,94 @@ namespace PickDoll.Checks
             return failures == 0 ? 0 : 1;
         }
 #if UNITY_EDITOR
+        sealed class DeferredSavedGameClient : ISavedGameClient, ISavedGameMetadata, IConflictResolver
+        {
+            public Func<bool> IsCurrent;
+            public ConflictCallback Conflict;
+            public Action<SavedGameRequestStatus, ISavedGameMetadata> Opened, Committed;
+            public Action<SavedGameRequestStatus, byte[]> Read;
+            public int Resolves, Choices, Commits;
+            public bool IsOpen => true;
+            public string Filename => "test";
+            public string Description => "";
+            public string CoverImageURL => "";
+            public TimeSpan TotalTimePlayed => TimeSpan.Zero;
+            public DateTime LastModifiedTimestamp => DateTime.MinValue;
+
+            public void OpenWithManualConflictResolution(string filename, DataSource source, bool prefetch,
+                Func<bool> isCurrent, ConflictCallback conflict, Action<SavedGameRequestStatus, ISavedGameMetadata> opened)
+            { IsCurrent = isCurrent; Conflict = conflict; Opened = opened; }
+            public void ReadBinaryData(ISavedGameMetadata metadata, Action<SavedGameRequestStatus, byte[]> read) => Read = read;
+            public void CommitUpdate(ISavedGameMetadata metadata, SavedGameMetadataUpdate update, byte[] data,
+                Action<SavedGameRequestStatus, ISavedGameMetadata> committed)
+            { Commits++; Committed = committed; }
+            public void ResolveConflict(ISavedGameMetadata metadata, SavedGameMetadataUpdate update, byte[] data) => Resolves++;
+            public void ChooseMetadata(ISavedGameMetadata metadata) => Choices++;
+            public void OpenWithManualConflictResolution(string filename, DataSource source, bool prefetch,
+                ConflictCallback conflict, Action<SavedGameRequestStatus, ISavedGameMetadata> opened) => throw new NotSupportedException();
+            public void OpenWithAutomaticConflictResolution(string filename, DataSource source, ConflictResolutionStrategy strategy,
+                Action<SavedGameRequestStatus, ISavedGameMetadata> opened) => throw new NotSupportedException();
+            public void ShowSelectSavedGameUI(string title, uint count, bool create, bool delete,
+                Action<SelectUIStatus, ISavedGameMetadata> callback) => throw new NotSupportedException();
+            public void FetchAllSavedGames(DataSource source, Action<SavedGameRequestStatus, List<ISavedGameMetadata>> callback) => throw new NotSupportedException();
+            public void Delete(ISavedGameMetadata metadata) => throw new NotSupportedException();
+        }
+
+        static void WeekNineteenLateSdkCallbacks()
+        {
+            bool current = true;
+            int archives = 0, completions = 0;
+            var empty = Encoding.UTF8.GetBytes(CollectionStore.EmptyCloudSnapshot());
+            var invalid = Encoding.UTF8.GetBytes("invalid snapshot");
+            DeferredSavedGameClient Start(bool invalidateOnArchive = false)
+            {
+                current = true;
+                var client = new DeferredSavedGameClient();
+                GooglePlayGamesBackend.SynchronizeCollectionWithClient(client, CollectionStore.CreateProbeCloudSnapshot("local"),
+                    () => current, (original, unmerged) =>
+                    {
+                        archives++;
+                        if (invalidateOnArchive) current = false;
+                        return "local-test-archive";
+                    }, result => completions++);
+                return client;
+            }
+
+            var lateOpen = Start();
+            current = false;
+            Require(!lateOpen.IsCurrent(), "SDK open did not receive request validity");
+            lateOpen.Opened(SavedGameRequestStatus.Success, lateOpen);
+            lateOpen.Conflict(lateOpen, lateOpen, empty, lateOpen, empty);
+            lateOpen.Conflict(lateOpen, lateOpen, invalid, lateOpen, invalid);
+            Require(lateOpen.Read == null && lateOpen.Resolves == 0 && lateOpen.Choices == 0 && archives == 0,
+                "invalidated open or conflict started follow-up work");
+
+            var lateRead = Start();
+            lateRead.Opened(SavedGameRequestStatus.Success, lateRead);
+            current = false;
+            lateRead.Read(SavedGameRequestStatus.Success, empty);
+            Require(lateRead.Commits == 0, "invalidated read submitted a commit");
+
+            var lateChoice = Start(invalidateOnArchive: true);
+            lateChoice.Conflict(lateChoice, lateChoice, invalid, lateChoice, invalid);
+            Require(archives == 1 && lateChoice.Choices == 0, "invalidation during archival still chose metadata");
+
+            var active = Start();
+            active.Conflict(active, active, empty, active, empty);
+            active.Opened(SavedGameRequestStatus.Success, active);
+            active.Read(SavedGameRequestStatus.Success, empty);
+            Require(active.Resolves == 1 && active.Commits == 1, "current request did not reach resolve and commit");
+            current = false;
+            active.Committed(SavedGameRequestStatus.Success, active);
+            Require(completions == 0, "invalidated callback published completion");
+
+            var activeChoice = Start();
+            activeChoice.Conflict(activeChoice, activeChoice, invalid, activeChoice, invalid);
+            activeChoice.Opened(SavedGameRequestStatus.Success, activeChoice);
+            Require(archives == 2 && activeChoice.Choices == 1 && activeChoice.Read == null && completions == 1,
+                "current incompatible conflict did not preserve and report review");
+        }
+
         static void WeekNineteenManualSyncGates()
         {
             bool Allowed(bool owner = true, bool choice = false, bool online = true, bool review = false,
@@ -353,7 +446,7 @@ namespace PickDoll.Checks
         {
             public bool SavedGamesAvailable => true;
             public string ReadSnapshot;
-            public void SynchronizeCollection(string snapshot, Func<byte[], byte[], string> preserve, Action<SavedGamesSyncResult> completed)
+            public void SynchronizeCollection(string snapshot, Func<bool> isCurrent, Func<byte[], byte[], string> preserve, Action<SavedGamesSyncResult> completed)
             {
                 bool ok = CollectionStore.TryMergeCloudSnapshots(Encoding.UTF8.GetBytes(snapshot), Encoding.UTF8.GetBytes(ReadSnapshot), out var merged);
                 completed(new SavedGamesSyncResult
@@ -507,7 +600,7 @@ namespace PickDoll.Checks
                 {
                     backend.ReadSnapshot = returned;
                     int added = -1;
-                    backend.SynchronizeCollection(store.ExportActiveCloudSnapshot(), null, result =>
+                    backend.SynchronizeCollection(store.ExportActiveCloudSnapshot(), () => true, null, result =>
                     {
                         Require(result.Status == SavedGamesSyncStatus.Success &&
                             store.MergeCloudSnapshot(result.SnapshotJson, out added), "fake SDK result was not applied");

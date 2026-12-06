@@ -47,7 +47,7 @@ namespace PickDoll
     public interface ISavedGamesBackend
     {
         bool SavedGamesAvailable { get; }
-        void SynchronizeCollection(string localSnapshotJson, Func<byte[], byte[], string> preserveConflict, Action<SavedGamesSyncResult> completed);
+        void SynchronizeCollection(string localSnapshotJson, Func<bool> isCurrent, Func<byte[], byte[], string> preserveConflict, Action<SavedGamesSyncResult> completed);
         void RunSyntheticProbe(string operation, string slot, string nonce, Action<SavedGamesSyncResult> completed);
     }
 
@@ -204,6 +204,13 @@ namespace PickDoll
             if (delivery.InFlight) return MilestoneSyncState.Sending;
             if (delivery.Attempts >= MaxSendAttempts) return MilestoneSyncState.RetryRequired;
             return clock() < delivery.NextAttempt ? MilestoneSyncState.RetryWaiting : MilestoneSyncState.Pending;
+        }
+
+        internal bool IsCurrentPlatformAccount()
+        {
+            if (!IsAuthenticated) return false;
+            try { return string.Equals(playerId, backend.CurrentPlayerId, StringComparison.Ordinal); }
+            catch (Exception) { return false; }
         }
 
         public void Tick(bool allowAchievementSends = true)

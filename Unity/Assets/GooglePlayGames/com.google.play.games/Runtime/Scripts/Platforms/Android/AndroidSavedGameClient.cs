@@ -90,11 +90,19 @@ namespace GooglePlayGames.Android
         public void OpenWithManualConflictResolution(string filename, DataSource source, bool prefetchDataOnConflict,
             ConflictCallback conflictCallback, Action<SavedGameRequestStatus, ISavedGameMetadata> completedCallback)
         {
+            OpenWithManualConflictResolution(filename, source, prefetchDataOnConflict, null,
+                conflictCallback, completedCallback);
+        }
+
+        public void OpenWithManualConflictResolution(string filename, DataSource source, bool prefetchDataOnConflict,
+            Func<bool> isCurrent, ConflictCallback conflictCallback,
+            Action<SavedGameRequestStatus, ISavedGameMetadata> completedCallback)
+        {
             Misc.CheckNotNull(filename);
             Misc.CheckNotNull(conflictCallback);
             Misc.CheckNotNull(completedCallback);
 
-            conflictCallback = ToOnGameThread(conflictCallback);
+            if (isCurrent == null) conflictCallback = ToOnGameThread(conflictCallback);
             completedCallback = ToOnGameThread(completedCallback);
 
             if (!IsValidFilename(filename))
@@ -105,13 +113,14 @@ namespace GooglePlayGames.Android
             }
 
             InternalOpen(filename, source, ConflictResolutionStrategy.UseManual, prefetchDataOnConflict,
-                conflictCallback, completedCallback);
+                conflictCallback, completedCallback, isCurrent);
         }
 
         private void InternalOpen(string filename, DataSource source, ConflictResolutionStrategy resolutionStrategy,
             bool prefetchDataOnConflict, ConflictCallback conflictCallback,
-            Action<SavedGameRequestStatus, ISavedGameMetadata> completedCallback)
+            Action<SavedGameRequestStatus, ISavedGameMetadata> completedCallback, Func<bool> isCurrent = null)
         {
+            if (isCurrent != null && !isCurrent()) return;
             int conflictPolicy; // SnapshotsClient.java#RetentionPolicy
             switch (resolutionStrategy)
             {
@@ -136,50 +145,64 @@ namespace GooglePlayGames.Android
                 mSnapshotsClient.Call<AndroidJavaObject>("open", filename, /* createIfNotFound= */ true,
                     conflictPolicy))
             {
-                AndroidTaskUtils.AddOnSuccessListener<AndroidJavaObject>(
-                    task,
-                    dataOrConflict =>
+                void HandleOpen(AndroidJavaObject dataOrConflict)
+                {
+                    if (dataOrConflict.Call<bool>("isConflict"))
                     {
-                        if (dataOrConflict.Call<bool>("isConflict"))
-                        {
-                            var conflict = dataOrConflict.Call<AndroidJavaObject>("getConflict");
-                            AndroidSnapshotMetadata original =
-                                new AndroidSnapshotMetadata(conflict.Call<AndroidJavaObject>("getSnapshot"));
-                            AndroidSnapshotMetadata unmerged =
-                                new AndroidSnapshotMetadata(
-                                    conflict.Call<AndroidJavaObject>("getConflictingSnapshot"));
+                        var conflict = dataOrConflict.Call<AndroidJavaObject>("getConflict");
+                        AndroidSnapshotMetadata original =
+                            new AndroidSnapshotMetadata(conflict.Call<AndroidJavaObject>("getSnapshot"));
+                        AndroidSnapshotMetadata unmerged =
+                            new AndroidSnapshotMetadata(
+                                conflict.Call<AndroidJavaObject>("getConflictingSnapshot"));
 
-                            // Instantiate the conflict resolver. Note that the retry callback closes over
-                            // all the parameters we need to retry the open attempt. Once the conflict is
-                            // resolved by invoking the appropriate resolution method on
-                            // AndroidConflictResolver, the resolver will invoke this callback, which will
-                            // result in this method being re-executed. This recursion will continue until
-                            // all conflicts are resolved or an error occurs.
-                            AndroidConflictResolver resolver = new AndroidConflictResolver(
-                                this,
-                                mSnapshotsClient,
-                                conflict,
-                                original,
-                                unmerged,
-                                completedCallback,
-                                () => InternalOpen(filename, source, resolutionStrategy,
-                                    prefetchDataOnConflict,
-                                    conflictCallback, completedCallback));
-
-                            var originalBytes = original.JavaContents.Call<byte[]>("readFully");
-                            var unmergedBytes = unmerged.JavaContents.Call<byte[]>("readFully");
-                            conflictCallback(resolver, original, originalBytes, unmerged, unmergedBytes);
-                        }
-                        else
-                        {
-                            using (var snapshot = dataOrConflict.Call<AndroidJavaObject>("getData"))
+                        // Instantiate the conflict resolver. Note that the retry callback closes over
+                        // all the parameters we need to retry the open attempt. Once the conflict is
+                        // resolved by invoking the appropriate resolution method on
+                        // AndroidConflictResolver, the resolver will invoke this callback, which will
+                        // result in this method being re-executed. This recursion will continue until
+                        // all conflicts are resolved or an error occurs.
+                        AndroidConflictResolver resolver = new AndroidConflictResolver(
+                            this,
+                            mSnapshotsClient,
+                            conflict,
+                            original,
+                            unmerged,
+                            completedCallback,
+                            () =>
                             {
-                                AndroidJavaObject metadata = snapshot.Call<AndroidJavaObject>("freeze");
-                                completedCallback(SavedGameRequestStatus.Success,
-                                    new AndroidSnapshotMetadata(metadata));
-                            }
+                                Action reopen = () => InternalOpen(filename, source, resolutionStrategy,
+                                    prefetchDataOnConflict, conflictCallback, completedCallback, isCurrent);
+                                if (isCurrent == null) reopen();
+                                else PlayGamesHelperObject.RunOnGameThread(reopen);
+                            });
+
+                        var originalBytes = original.JavaContents.Call<byte[]>("readFully");
+                        var unmergedBytes = unmerged.JavaContents.Call<byte[]>("readFully");
+                        conflictCallback(resolver, original, originalBytes, unmerged, unmergedBytes);
+                    }
+                    else
+                    {
+                        using (var snapshot = dataOrConflict.Call<AndroidJavaObject>("getData"))
+                        {
+                            AndroidJavaObject metadata = snapshot.Call<AndroidJavaObject>("freeze");
+                            completedCallback(SavedGameRequestStatus.Success,
+                                new AndroidSnapshotMetadata(metadata));
                         }
-                    });
+                    }
+                }
+
+                if (isCurrent == null)
+                    AndroidTaskUtils.AddOnSuccessListener<AndroidJavaObject>(task, HandleOpen);
+                else
+                    AndroidTaskUtils.AddOnSuccessListener<AndroidJavaObject>(task, false, dataOrConflict =>
+                        PlayGamesHelperObject.RunOnGameThread(() =>
+                        {
+                            using (dataOrConflict)
+                            {
+                                if (isCurrent()) HandleOpen(dataOrConflict);
+                            }
+                        }));
 
                 AndroidTaskUtils.AddOnFailureListener(
                     task,

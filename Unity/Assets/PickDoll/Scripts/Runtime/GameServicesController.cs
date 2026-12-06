@@ -275,14 +275,16 @@ namespace PickDoll
             int generation = ++syncGeneration;
             syncDeadline = Time.realtimeSinceStartupAsDouble + SavedGamesRequestTimeout;
             syncBusy = true; SavedGamesMessage = "Syncing account collection…";
-            savedGames.SynchronizeCollection(snapshot,
+            savedGames.SynchronizeCollection(snapshot, () => IsActiveSync(generation, owner),
                 (original, unmerged) => IsActiveSync(generation, owner)
                     ? receiver.Store.PreserveCloudConflict(owner, original, unmerged) : "",
                 result => HandleSavedGamesSyncResult(generation, owner, result, manual));
         }
 
-        bool IsActiveSync(int generation, string owner) => syncBusy && Session != null && receiver?.Store != null &&
-            IsCurrentSavedGamesResponse(generation, syncGeneration, Session.IsAuthenticated, Session.AccountKey, receiver.Store.ActiveOwner, owner);
+        bool IsActiveSync(int generation, string owner) => syncBusy && Time.realtimeSinceStartupAsDouble < syncDeadline &&
+            Session != null && receiver?.Store != null &&
+            IsCurrentSavedGamesResponse(generation, syncGeneration, Session.IsAuthenticated, Session.AccountKey, receiver.Store.ActiveOwner, owner) &&
+            Session.IsCurrentPlatformAccount();
 
         void HandleSavedGamesSyncResult(int generation, string owner, SavedGamesSyncResult result, bool manual)
         {
@@ -357,6 +359,7 @@ namespace PickDoll
         void UpdatePause() => Session?.SetPaused(appPaused || !focused);
         void OnApplicationPause(bool value) { appPaused = value; UpdatePause(); }
         void OnApplicationFocus(bool value) { focused = value; UpdatePause(); }
+        void OnApplicationQuit() => syncGeneration++;
         void OnDestroy()
         {
             if (receiver) receiver.Acquired -= Acquired;
