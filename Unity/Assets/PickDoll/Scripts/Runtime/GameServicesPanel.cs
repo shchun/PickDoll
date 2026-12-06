@@ -69,7 +69,7 @@ namespace PickDoll
             if (session == null) return;
             if (services.NeedsAccountChoice)
             {
-                status.text = "Connect guest progress to this account?\nChoose one option below.";
+                status.text = "Connect guest progress to this account?\n" + services.SavedGamesMessage;
                 total.text = "GUEST " + services.GetGuestTotal() + "  ·  ACCOUNT " + services.GetPendingAccountTotal() + "  ·  COMBINED " + services.GetPendingMergePreview();
                 for (int i = 0; i < rows.Length; i++) rows[i].text = "";
                 action.gameObject.SetActive(false); connectGuest.gameObject.SetActive(true); keepGuest.gameObject.SetActive(true);
@@ -88,7 +88,7 @@ namespace PickDoll
                 default: status.text = "Sign in to send earned achievements."; break;
             }
             status.text = services.SavedGamesMessage + "\n" + status.text;
-            total.text = "LOCAL COLLECTION  " + session.Total;
+            total.text = (services.IsAccountCollectionActive ? "ACCOUNT COLLECTION  " : "GUEST COLLECTION  ") + session.Total;
             for (int i = 0; i < rows.Length; i++)
             {
                 int threshold = session.Milestones[i].Threshold;

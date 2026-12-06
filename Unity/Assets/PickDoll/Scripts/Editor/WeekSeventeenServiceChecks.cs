@@ -285,6 +285,7 @@ namespace PickDoll.Checks
 #if UNITY_EDITOR
             Case("legacy_v1_primary_and_backup_remain_byte_identical", LegacyStore);
             Case("week18_migration_owner_separation_and_receipt_union", WeekEighteenCollection);
+            Case("week19_account_choice_restart_and_reverse_offline_union", WeekNineteenCollectionRestart);
             Case("week18_probe_arguments_fail_closed_and_hide_read_challenge", WeekEighteenProbeArguments);
             Case("week18_check_store_paths_stay_inside_run_root", WeekEighteenPathIsolation);
             Case("week18_review_and_late_response_require_matching_owner_and_generation", WeekEighteenOwnerGates);
@@ -301,6 +302,59 @@ namespace PickDoll.Checks
             return failures == 0 ? 0 : 1;
         }
 #if UNITY_EDITOR
+        static void WeekNineteenCollectionRestart()
+        {
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "week19-check-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                string firstPath = Path.Combine(directory, "first.json");
+                string secondPath = Path.Combine(directory, "second.json");
+                string owner = CollectionStore.AccountOwnerKey("synthetic-owner");
+                string other = CollectionStore.AccountOwnerKey("other-owner");
+                var first = new CollectionStore(firstPath);
+                var second = new CollectionStore(secondPath);
+                foreach (var store in new[] { first, second })
+                {
+                    Require(store.Commit("shared", "bear", out _), "guest seed failed");
+                    Require(store.ConfirmAccountChoice(owner, true, out int copied) && copied == 1, "initial merge failed");
+                }
+
+                first = new CollectionStore(firstPath);
+                second = new CollectionStore(secondPath);
+                Require(first.IsGuestActive && first.Total == 1, "account activated before authentication");
+                Require(!first.TryRestoreAccountChoice(other, out _) && first.IsGuestActive, "another owner inherited the choice");
+                Require(first.TryRestoreAccountChoice(owner, out bool connected) && connected && first.Total == 1, "confirmed owner did not restore");
+                Require(second.TryRestoreAccountChoice(owner, out _), "second owner did not restore");
+
+                Require(first.Commit("offline-a", "rabbit", out _) && second.Commit("offline-b", "cat", out _), "offline writes failed");
+                string beforeA = first.ExportActiveCloudSnapshot(), beforeB = second.ExportActiveCloudSnapshot();
+                Require(first.MergeCloudSnapshot(beforeB, out int fromB) && fromB == 1, "B to A union failed");
+                Require(second.MergeCloudSnapshot(beforeA, out int fromA) && fromA == 1, "A to B union failed");
+                Require(first.MergeCloudSnapshot(beforeB, out int replayed) && replayed == 0 &&
+                    first.Total == 3 && second.Total == 3 && first.CountFor("cat") == 1 && second.CountFor("rabbit") == 1,
+                    "offline arrivals did not converge or replay changed totals");
+                Require(first.ConfirmAccountChoice(owner, true, out int reconnected) && reconnected == 0, "reconnecting duplicated guest data");
+
+                first.SetGuestActive();
+                Require(first.Commit("new-guest", "rabbit", out _) && first.GuestTotal == 2, "new guest receipt not preserved");
+                first = new CollectionStore(firstPath);
+                Require(!first.TryRestoreAccountChoice(owner, out _) && first.IsGuestActive, "new guest records bypassed selection");
+                Require(first.ConfirmAccountChoice(owner, false, out int separateAdded) && separateAdded == 0, "keep-separate selection failed");
+                first = new CollectionStore(firstPath);
+                Require(first.TryRestoreAccountChoice(owner, out connected) && !connected && first.Total == 3 && first.GuestTotal == 2,
+                    "keep-separate choice or collections did not survive restart");
+                Require(first.SetActiveOwner(other) && first.Commit("shared", "cat", out _), "conflicting account seed failed");
+                first.SetGuestActive();
+                byte[] beforeConflict = File.ReadAllBytes(firstPath);
+                Require(!first.ConfirmAccountChoice(other, true, out _) && first.IsGuestActive &&
+                    beforeConflict.SequenceEqual(File.ReadAllBytes(firstPath)), "failed merge changed the selection or save");
+                first = new CollectionStore(firstPath);
+                Require(!first.TryRestoreAccountChoice(other, out _) && first.IsGuestActive, "failed merge persisted a choice");
+            }
+            finally { DeleteIsolatedTestTree(directory); }
+        }
+
         static void WeekEighteenCollection()
         {
             string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "week18-check-" + Guid.NewGuid().ToString("N"));

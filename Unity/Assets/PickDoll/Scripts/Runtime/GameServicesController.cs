@@ -13,6 +13,8 @@ namespace PickDoll
         public GameServicesConfiguration configuration;
         public GameServicesSession Session { get; private set; }
         public bool NeedsAccountChoice => !string.IsNullOrEmpty(pendingAccountKey);
+        public bool IsAccountCollectionActive => Session != null && Session.IsAuthenticated &&
+            receiver?.Store != null && receiver.Store.ActiveOwner == Session.AccountKey;
         public bool SavedGamesNeedsRetry => retryOnReconnect && !reviewRequiredOwners.Contains(Session != null ? Session.AccountKey : "");
         public bool SavedGamesNeedsReview => Session != null && Session.IsAuthenticated && reviewRequiredOwners.Contains(Session.AccountKey);
         public bool CanAcknowledgeSavedGamesReview => SavedGamesNeedsReview && reviewAcknowledgementAvailableOwners.Contains(Session.AccountKey);
@@ -146,27 +148,40 @@ namespace PickDoll
 
         void PrepareAccount()
         {
-            if (Session == null || !Session.IsAuthenticated)
+            var store = receiver.Store;
+            if (store == null) return;
+            var accountKey = Session != null && Session.IsAuthenticated ? Session.AccountKey : "";
+            if (!store.IsGuestActive && store.ActiveOwner != accountKey)
             {
-                pendingAccountKey = "";
-                if (receiver.Store != null && !receiver.Store.IsGuestActive)
-                {
-                    receiver.Store.SetGuestActive();
-                    SavedGamesMessage = "Guest play is active. Previously connected account records remain separate.";
-                }
-                return;
+                store.SetGuestActive();
+                syncQueued = syncBusy = retryOnReconnect = false;
+                syncGeneration++;
+                SavedGamesMessage = "Guest play is active. Previously connected account records remain separate.";
             }
-            var accountKey = Session.AccountKey;
-            if (accountKey.Length == 0 || receiver.Store == null || receiver.Store.ActiveOwner == accountKey || pendingAccountKey == accountKey) return;
-            if (receiver.Store.GuestTotal > 0)
+            if (accountKey.Length == 0) { pendingAccountKey = ""; return; }
+            if (store.ActiveOwner == accountKey || pendingAccountKey == accountKey) return;
+            pendingAccountKey = "";
+            if (store.TryRestoreAccountChoice(accountKey, out bool connectedGuest))
+            {
+                guestCountAtConnection = store.GuestTotal;
+                accountCountAtConnection = store.Total;
+                guestConnectedToAccount = connectedGuest;
+                FinishAccountSelection("Account collection restored. " + store.Total + " local receipts.");
+            }
+            else if (store.GuestTotal > 0)
             {
                 pendingAccountKey = accountKey;
-                SavedGamesMessage = "Choose how to handle your guest collection before connecting this account.";
+                SavedGamesMessage = "Choose one option below.";
             }
             else
             {
-                pendingAccountKey = accountKey;
-                ChooseAccount(false);
+                if (store.SetActiveOwner(accountKey))
+                {
+                    guestCountAtConnection = 0;
+                    accountCountAtConnection = store.Total;
+                    guestConnectedToAccount = false;
+                    FinishAccountSelection("Account collection opened. " + store.Total + " local receipts.");
+                }
             }
         }
 
@@ -175,21 +190,24 @@ namespace PickDoll
             if (Session == null || !Session.IsAuthenticated || pendingAccountKey.Length == 0 || pendingAccountKey != Session.AccountKey || receiver.Store == null) return false;
             guestCountAtConnection = receiver.Store.GuestTotal;
             accountCountAtConnection = receiver.Store.CountForOwner(pendingAccountKey);
-            guestConnectedToAccount = connectGuest;
-            if (!receiver.Store.SetActiveOwner(pendingAccountKey)) { SavedGamesMessage = receiver.Store.Error ?? "Could not open this account's local collection."; return false; }
-            int added = 0;
-            if (connectGuest && !receiver.Store.MergeGuestIntoActive(out added))
+            if (!receiver.Store.ConfirmAccountChoice(pendingAccountKey, connectGuest, out int added))
             {
-                receiver.Store.SetGuestActive();
-                SavedGamesMessage = "Guest collection could not be merged safely. Both local records are unchanged.";
+                SavedGamesMessage = "Account choice could not be saved safely. Both local records are unchanged.";
                 return false;
             }
-            else if (connectGuest) SavedGamesMessage = "Guest collection connected. " + added + " new receipts added; matching IDs counted once.";
-            else SavedGamesMessage = "Account collection selected. Guest collection remains separate on this device.";
+            guestConnectedToAccount = connectGuest;
+            FinishAccountSelection(connectGuest
+                ? "Guest collection connected. " + added + " new receipts added; matching IDs counted once."
+                : "Account collection selected. Guest collection remains separate on this device.");
+            return true;
+        }
+
+        void FinishAccountSelection(string localStatus)
+        {
             pendingAccountKey = "";
+            SavedGamesMessage = localStatus + " Cloud sync pending.";
             bool reviewRequired = MarkCloudReviewRequired(Session.AccountKey);
             if (!reviewRequired) QueueSavedGamesSync(0);
-            return true;
         }
 
         bool MarkCloudReviewRequired(string owner)
@@ -218,6 +236,7 @@ namespace PickDoll
         void StartSavedGamesSync()
         {
             syncQueued = false;
+            if (!IsAccountCollectionActive || NeedsAccountChoice) return;
             if (savedGames == null || !savedGames.SavedGamesAvailable || Session == null || !Session.IsAuthenticated)
             { retryOnReconnect = true; SavedGamesMessage = "Saved Games unavailable. Local progress is safe; retry when connected."; return; }
             var owner = Session.AccountKey;
@@ -264,7 +283,8 @@ namespace PickDoll
                 }
                 retryOnReconnect = !CollectionStore.CloudSnapshotIncludes(result.SnapshotJson, receiver.Store.ExportActiveCloudSnapshot());
                 var guestSummary = guestConnectedToAccount ? "guest " + guestCountAtConnection + " connected" : "guest " + guestCountAtConnection + " kept separate";
-                SavedGamesMessage = guestSummary + "; account local " + accountCountAtConnection + "; SDK snapshot " + result.CloudReceiptCountBeforeSync + "; account total " + receiver.Store.Total + " unique receipts." +
+                SavedGamesMessage = (retryOnReconnect ? "Cloud sync pending for newer local progress. " : "Cloud sync complete. ") +
+                    guestSummary + "; account local " + accountCountAtConnection + "; SDK snapshot " + result.CloudReceiptCountBeforeSync + "; account total " + receiver.Store.Total + " unique receipts." +
                     (result.ServerReadConfirmed ? " Service read confirmed." : " Read source is unconfirmed.");
                 if (retryOnReconnect) QueueSavedGamesSync(0);
         }

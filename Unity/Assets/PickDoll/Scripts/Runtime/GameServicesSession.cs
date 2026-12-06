@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace PickDoll
 {
@@ -81,7 +83,14 @@ namespace PickDoll
         public GameServicesState State { get; private set; } = GameServicesState.Guest;
         public int Total => Math.Max(0, count());
         public bool IsAuthenticated => authenticated && !disposed;
-        public string AccountKey => IsAuthenticated ? CollectionStore.AccountOwnerKey(playerId) : "";
+        public string AccountKey => IsAuthenticated ? AccountOwnerKey(playerId) : "";
+
+        internal static string AccountOwnerKey(string playerId)
+        {
+            if (string.IsNullOrWhiteSpace(playerId)) return "";
+            using (var sha = SHA256.Create())
+                return string.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(playerId.Trim())).Select(b => b.ToString("x2")));
+        }
         public bool CanSignIn => !disposed && catalog.IsConfigured && backend.Availability == GameServicesAvailability.Ready;
         public IReadOnlyList<AchievementCatalog.Rule> Milestones => catalog.Rules;
 
