@@ -16,6 +16,9 @@ namespace PickDoll
         static bool requested, probeRequested;
         static string root, rootBase, rootPathCategory = "os_temp", rootFailureType = "";
         static bool rootSelectionFailed;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        static bool authSceneBlocked;
+#endif
         static WeekSeventeenCheckIsolation()
         {
             WeekEighteenSavedGamesProbe.InitializeDirectIntentRequest();
@@ -45,23 +48,53 @@ namespace PickDoll
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (WeekEighteenSavedGamesProbe.ResolvedIntentDecision == WeekEighteenSavedGamesProbe.DirectIntentDecision.AuthDiagnostic)
             {
-                try
-                {
-                    var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
-                    if (!scene.IsValid() || scene.rootCount == 0) throw new InvalidOperationException();
-                    foreach (var rootObject in scene.GetRootGameObjects()) rootObject.SetActive(false);
-                    new GameObject("Week18 auth diagnostic").AddComponent<WeekEighteenAuthDiagnostic>();
-                }
-                catch
-                {
-                    Debug.LogWarning("PICKDOLL_WEEK18_AUTH_DIAGNOSTIC status=scene_block_failed");
-                    Application.Quit(1);
-                }
+                BlockAuthStartupScene();
                 return;
             }
 #endif
             Application.Quit();
         }
+#if UNITY_ANDROID && !UNITY_EDITOR
+        static void BlockAuthStartupScene()
+        {
+            string stage = "root_discovery";
+            try
+            {
+                // First-scene objects are considered inactive in this hook.
+                // Discover them directly without requiring an active Scene.
+                var roots = UnityEngine.Object.FindObjectsByType<GameObject>(FindObjectsInactive.Include)
+                    .Where(obj => obj.scene.IsValid() && obj.scene.buildIndex == 0 && obj.transform.parent == null)
+                    .ToArray();
+                if (roots.Length == 0) { FailAuthStartup(stage); return; }
+
+                stage = "root_deactivation";
+                foreach (var sceneRoot in roots) sceneRoot.SetActive(false);
+                if (roots.Any(obj => obj.activeSelf)) { FailAuthStartup(stage); return; }
+                authSceneBlocked = true;
+            }
+            catch { FailAuthStartup(stage); }
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void StartAuthDiagnostic()
+        {
+            if (!authSceneBlocked) return;
+            authSceneBlocked = false;
+            try
+            {
+                var host = new GameObject("Week18 auth diagnostic");
+                if (!host.AddComponent<WeekEighteenAuthDiagnostic>())
+                    FailAuthStartup("bootstrap");
+            }
+            catch { FailAuthStartup("bootstrap"); }
+        }
+
+        static void FailAuthStartup(string stage)
+        {
+            Debug.LogWarning("PICKDOLL_WEEK18_AUTH_DIAGNOSTIC status=scene_block_failed stage=" + stage);
+            Application.Quit(1);
+        }
+#endif
         static string CreateRoot()
         {
             const string prefix = "--pickdoll-week17-run=";
