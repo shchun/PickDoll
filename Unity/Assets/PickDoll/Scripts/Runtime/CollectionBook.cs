@@ -22,6 +22,10 @@ namespace PickDoll {
    view.GetComponent<SoftPanel>().raycastTarget=false;var imageRect=new GameObject("Preview image",typeof(RectTransform),typeof(RawImage)).GetComponent<RectTransform>();imageRect.SetParent(view,false);imageRect.anchorMin=Vector2.zero;imageRect.anchorMax=Vector2.one;imageRect.offsetMin=imageRect.offsetMax=Vector2.zero;var image=imageRect.GetComponent<RawImage>();image.color=Color.white;var fit=imageRect.gameObject.AddComponent<AspectRatioFitter>();fit.aspectMode=AspectRatioFitter.AspectMode.FitInParent;fit.aspectRatio=1;var drag=imageRect.gameObject.AddComponent<BookModelDrag>();drag.book=this;
    stage=new GameObject("Collection preview stage").transform;stage.position=new Vector3(1000,1000,1000);
    var cameraObject=new GameObject("Collection preview camera",typeof(Camera));cameraObject.transform.SetParent(stage,false);previewCamera=cameraObject.GetComponent<Camera>();previewCamera.clearFlags=CameraClearFlags.SolidColor;previewCamera.backgroundColor=new Color(.19f,.12f,.22f);previewCamera.cullingMask=1<<30;previewCamera.orthographic=true;previewCamera.orthographicSize=.21f;
+   // The preview camera sits one unit from the model. Keep the depth range tight
+   // so small facial details stay distinct from the plush surface in a 16-bit target.
+   previewCamera.nearClipPlane=.5f;
+   previewCamera.farClipPlane=1.5f;
    texture=new RenderTexture(384,384,16);texture.Create();previewCamera.targetTexture=texture;image.texture=texture;
    var lamp=new GameObject("Preview lamp",typeof(Light));lamp.transform.SetParent(stage,false);lamp.transform.localPosition=new Vector3(-.3f,.5f,-.5f);lamp.transform.LookAt(stage.position+Vector3.up*.08f);var light=lamp.GetComponent<Light>();light.type=LightType.Spot;light.spotAngle=70;light.range=3;light.intensity=1.3f;light.cullingMask=1<<30;
    silhouette=new Material(silhouetteMaterial);silhouette.color=new Color(.035f,.022f,.045f);
