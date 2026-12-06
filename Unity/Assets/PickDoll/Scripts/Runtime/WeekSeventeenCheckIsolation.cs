@@ -41,7 +41,26 @@ namespace PickDoll
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void InitializeBeforeSceneAwake()
         {
-            if (WeekEighteenSavedGamesProbe.PrepareDirectIntentRequest()) Application.Quit();
+            if (!WeekEighteenSavedGamesProbe.PrepareDirectIntentRequest()) return;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (WeekEighteenSavedGamesProbe.ResolvedIntentDecision == WeekEighteenSavedGamesProbe.DirectIntentDecision.AuthDiagnostic)
+            {
+                try
+                {
+                    var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+                    if (!scene.IsValid() || scene.rootCount == 0) throw new InvalidOperationException();
+                    foreach (var rootObject in scene.GetRootGameObjects()) rootObject.SetActive(false);
+                    new GameObject("Week18 auth diagnostic").AddComponent<WeekEighteenAuthDiagnostic>();
+                }
+                catch
+                {
+                    Debug.LogWarning("PICKDOLL_WEEK18_AUTH_DIAGNOSTIC status=scene_block_failed");
+                    Application.Quit(1);
+                }
+                return;
+            }
+#endif
+            Application.Quit();
         }
         static string CreateRoot()
         {
