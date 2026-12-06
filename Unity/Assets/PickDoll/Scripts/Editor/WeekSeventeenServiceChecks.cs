@@ -3,6 +3,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+#if UNITY_EDITOR
+using GooglePlayGames.BasicApi;
+using GooglePlayGames.BasicApi.SavedGame;
+#endif
 
 namespace PickDoll.Checks
 {
@@ -49,7 +53,7 @@ namespace PickDoll.Checks
         {
             public bool SavedGamesAvailable => true;
             public int Calls;
-            public void SynchronizeCollection(string snapshot, Func<byte[], byte[], string> preserveConflict, Action<SavedGamesSyncResult> completed)
+            public void SynchronizeCollection(string snapshot, Func<bool> isCurrent, Func<byte[], byte[], string> preserveConflict, Action<SavedGamesSyncResult> completed)
             {
                 Calls++;
                 if (Calls == 1)
@@ -90,6 +94,17 @@ namespace PickDoll.Checks
         static void RunAll()
         {
             results.Clear(); failures = 0;
+            Case("saved_games_status_distinguishes_commit_acceptance_from_read", () =>
+            {
+                var read = new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success };
+                var write = new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success, SaveRequestAccepted = true };
+                Require(read.LocalSyncStatus(false) == "Saved Games snapshot compared with local progress. Other devices are not verified.",
+                    "read-only success implied a write or cross-device confirmation");
+                Require(write.LocalSyncStatus(false) == "Saved Games accepted the save request. Other devices are not verified.",
+                    "write success implied cross-device confirmation");
+                Require(write.LocalSyncStatus(true) == "Saved Games accepted the save request. Newer local progress is pending. Other devices are not verified.",
+                    "pending local progress was hidden");
+            });
             foreach (int threshold in new[] { 10, 20, 50 })
                 Case("boundary_" + (threshold-1) + "_to_" + threshold, () =>
                 {
@@ -282,9 +297,34 @@ namespace PickDoll.Checks
                         "identity failure escaped or sent achievements");
                 }
             });
+            Case("achievement_gate_preserves_auth_and_delivery_timeouts", () =>
+            {
+                using (var f = new Fixture(50))
+                {
+                    f.Session.SignIn(false);
+                    f.Now = 21;
+                    f.Session.Tick(false);
+                    Require(f.Session.State == GameServicesState.TimedOut && f.Backend.SendCalls == 0, "gated auth did not time out");
+                    f.Session.SignIn(true);
+                    f.Backend.CompleteAuth(1);
+                    f.Session.Tick(false);
+                    Require(f.Session.IsAuthenticated && f.Backend.SendCalls == 0, "gated auth sent achievements");
+                    f.Session.Tick();
+                    Require(f.Backend.SendCalls == 3, "opening the gate did not send earned achievements");
+                    f.Now = 40;
+                    f.Session.Tick(false);
+                    Require(f.Session.MilestoneState(10) == MilestoneSyncState.RetryWaiting && f.Backend.SendCalls == 3,
+                        "gated delivery did not time out or incorrectly retried");
+                }
+            });
 #if UNITY_EDITOR
             Case("legacy_v1_primary_and_backup_remain_byte_identical", LegacyStore);
             Case("week18_migration_owner_separation_and_receipt_union", WeekEighteenCollection);
+            Case("week19_account_choice_restart_and_reverse_offline_union", WeekNineteenCollectionRestart);
+            Case("week19_manual_sync_rejects_each_blocked_condition", WeekNineteenManualSyncGates);
+            Case("week19_late_sdk_callbacks_do_not_submit_followups", WeekNineteenLateSdkCallbacks);
+            Case("week19_controller_achievement_owner_gate", WeekNineteenAchievementOwnerGate);
+            Case("week19_backup_failure_respects_primary_commit", WeekNineteenBackupFailure);
             Case("week18_probe_arguments_fail_closed_and_hide_read_challenge", WeekEighteenProbeArguments);
             Case("week18_check_store_paths_stay_inside_run_root", WeekEighteenPathIsolation);
             Case("week18_review_and_late_response_require_matching_owner_and_generation", WeekEighteenOwnerGates);
@@ -301,6 +341,301 @@ namespace PickDoll.Checks
             return failures == 0 ? 0 : 1;
         }
 #if UNITY_EDITOR
+        sealed class DeferredSavedGameClient : ISavedGameClient, ISavedGameMetadata, IConflictResolver
+        {
+            public Func<bool> IsCurrent;
+            public ConflictCallback Conflict;
+            public Action<SavedGameRequestStatus, ISavedGameMetadata> Opened, Committed;
+            public Action<SavedGameRequestStatus, byte[]> Read;
+            public int Resolves, Choices, Commits;
+            public bool IsOpen => true;
+            public string Filename => "test";
+            public string Description => "";
+            public string CoverImageURL => "";
+            public TimeSpan TotalTimePlayed => TimeSpan.Zero;
+            public DateTime LastModifiedTimestamp => DateTime.MinValue;
+
+            public void OpenWithManualConflictResolution(string filename, DataSource source, bool prefetch,
+                Func<bool> isCurrent, ConflictCallback conflict, Action<SavedGameRequestStatus, ISavedGameMetadata> opened)
+            { IsCurrent = isCurrent; Conflict = conflict; Opened = opened; }
+            public void ReadBinaryData(ISavedGameMetadata metadata, Action<SavedGameRequestStatus, byte[]> read) => Read = read;
+            public void CommitUpdate(ISavedGameMetadata metadata, SavedGameMetadataUpdate update, byte[] data,
+                Action<SavedGameRequestStatus, ISavedGameMetadata> committed)
+            { Commits++; Committed = committed; }
+            public void ResolveConflict(ISavedGameMetadata metadata, SavedGameMetadataUpdate update, byte[] data) => Resolves++;
+            public void ChooseMetadata(ISavedGameMetadata metadata) => Choices++;
+            public void OpenWithManualConflictResolution(string filename, DataSource source, bool prefetch,
+                ConflictCallback conflict, Action<SavedGameRequestStatus, ISavedGameMetadata> opened) => throw new NotSupportedException();
+            public void OpenWithAutomaticConflictResolution(string filename, DataSource source, ConflictResolutionStrategy strategy,
+                Action<SavedGameRequestStatus, ISavedGameMetadata> opened) => throw new NotSupportedException();
+            public void ShowSelectSavedGameUI(string title, uint count, bool create, bool delete,
+                Action<SelectUIStatus, ISavedGameMetadata> callback) => throw new NotSupportedException();
+            public void FetchAllSavedGames(DataSource source, Action<SavedGameRequestStatus, List<ISavedGameMetadata>> callback) => throw new NotSupportedException();
+            public void Delete(ISavedGameMetadata metadata) => throw new NotSupportedException();
+        }
+
+        static void WeekNineteenLateSdkCallbacks()
+        {
+            bool current = true;
+            int archives = 0, completions = 0;
+            var empty = Encoding.UTF8.GetBytes(CollectionStore.EmptyCloudSnapshot());
+            var invalid = Encoding.UTF8.GetBytes("invalid snapshot");
+            DeferredSavedGameClient Start(bool invalidateOnArchive = false)
+            {
+                current = true;
+                var client = new DeferredSavedGameClient();
+                GooglePlayGamesBackend.SynchronizeCollectionWithClient(client, CollectionStore.CreateProbeCloudSnapshot("local"),
+                    () => current, (original, unmerged) =>
+                    {
+                        archives++;
+                        if (invalidateOnArchive) current = false;
+                        return "local-test-archive";
+                    }, result => completions++);
+                return client;
+            }
+
+            var lateOpen = Start();
+            current = false;
+            Require(!lateOpen.IsCurrent(), "SDK open did not receive request validity");
+            lateOpen.Opened(SavedGameRequestStatus.Success, lateOpen);
+            lateOpen.Conflict(lateOpen, lateOpen, empty, lateOpen, empty);
+            lateOpen.Conflict(lateOpen, lateOpen, invalid, lateOpen, invalid);
+            Require(lateOpen.Read == null && lateOpen.Resolves == 0 && lateOpen.Choices == 0 && archives == 0,
+                "invalidated open or conflict started follow-up work");
+
+            var lateRead = Start();
+            lateRead.Opened(SavedGameRequestStatus.Success, lateRead);
+            current = false;
+            lateRead.Read(SavedGameRequestStatus.Success, empty);
+            Require(lateRead.Commits == 0, "invalidated read submitted a commit");
+
+            var lateChoice = Start(invalidateOnArchive: true);
+            lateChoice.Conflict(lateChoice, lateChoice, invalid, lateChoice, invalid);
+            Require(archives == 1 && lateChoice.Choices == 0, "invalidation during archival still chose metadata");
+
+            var active = Start();
+            active.Conflict(active, active, empty, active, empty);
+            active.Opened(SavedGameRequestStatus.Success, active);
+            active.Read(SavedGameRequestStatus.Success, empty);
+            Require(active.Resolves == 1 && active.Commits == 1, "current request did not reach resolve and commit");
+            current = false;
+            active.Committed(SavedGameRequestStatus.Success, active);
+            Require(completions == 0, "invalidated callback published completion");
+
+            var activeChoice = Start();
+            activeChoice.Conflict(activeChoice, activeChoice, invalid, activeChoice, invalid);
+            activeChoice.Opened(SavedGameRequestStatus.Success, activeChoice);
+            Require(archives == 2 && activeChoice.Choices == 1 && activeChoice.Read == null && completions == 1,
+                "current incompatible conflict did not preserve and report review");
+        }
+
+        static void WeekNineteenManualSyncGates()
+        {
+            bool Allowed(bool owner = true, bool choice = false, bool online = true, bool review = false,
+                bool queued = false, bool busy = false, bool blocked = false) =>
+                GameServicesController.CanRequestManualSync(owner, choice, online, review, queued, busy, blocked);
+            Require(Allowed() && !Allowed(owner: false) && !Allowed(choice: true) && !Allowed(online: false) &&
+                !Allowed(review: true) && !Allowed(queued: true) && !Allowed(busy: true) && !Allowed(blocked: true),
+                "manual sync admitted a blocked request");
+            Require(!GameServicesController.IsCurrentSavedGamesResponse(1, 2, true, "owner", "owner", "owner") &&
+                !GameServicesController.IsCurrentSavedGamesResponse(1, 1, true, "other", "other", "owner"),
+                "late or different-owner sync callback was accepted");
+        }
+
+        sealed class SnapshotSyncBackend : ISavedGamesBackend
+        {
+            public bool SavedGamesAvailable => true;
+            public string ReadSnapshot;
+            public void SynchronizeCollection(string snapshot, Func<bool> isCurrent, Func<byte[], byte[], string> preserve, Action<SavedGamesSyncResult> completed)
+            {
+                bool ok = CollectionStore.TryMergeCloudSnapshots(Encoding.UTF8.GetBytes(snapshot), Encoding.UTF8.GetBytes(ReadSnapshot), out var merged);
+                completed(new SavedGamesSyncResult
+                {
+                    Status = ok ? SavedGamesSyncStatus.Success : SavedGamesSyncStatus.Failed,
+                    SnapshotJson = ok ? Encoding.UTF8.GetString(merged) : null
+                });
+            }
+            public void RunSyntheticProbe(string operation, string slot, string nonce, Action<SavedGamesSyncResult> completed) =>
+                throw new NotSupportedException();
+        }
+
+        static void WeekNineteenAchievementOwnerGate()
+        {
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "owner-gate-" + Guid.NewGuid().ToString("N"));
+            var store = new CollectionStore(Path.Combine(directory, "collection.json"));
+            var backend = new Backend();
+            double now = 0;
+            using (var session = new GameServicesSession(backend, Catalog(), () => store.Total, () => now, () => true))
+            {
+                var host = new UnityEngine.GameObject("week19-owner-gate");
+                try
+                {
+                    var receiver = host.AddComponent<PrizeReceiver>();
+                    var controller = host.AddComponent<GameServicesController>();
+                    const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                    typeof(PrizeReceiver).GetField("<Store>k__BackingField", flags).SetValue(receiver, store);
+                    typeof(GameServicesController).GetField("receiver", flags).SetValue(controller, receiver);
+                    typeof(GameServicesController).GetField("<Session>k__BackingField", flags).SetValue(controller, session);
+                    var tick = typeof(GameServicesController).GetMethod("TickAccountSession", flags);
+                    var prepare = typeof(GameServicesController).GetMethod("PrepareAccount", flags);
+                    var acquired = typeof(GameServicesController).GetMethod("Acquired", flags);
+                    receiver.Acquired += (Action<PrizeIdentity>)Delegate.CreateDelegate(typeof(Action<PrizeIdentity>), controller, acquired);
+                    receiver.prizes = Array.Empty<UnityEngine.Rigidbody>();
+                    var prize = host.AddComponent<PrizeIdentity>();
+                    var entered = typeof(PrizeIdentity).GetProperty("EnteredChute");
+                    void Acquire()
+                    {
+                        prize.Rearm();
+                        entered.SetValue(prize, true);
+                        receiver.TouchPickupFloor(prize);
+                        Require(prize.Delivered, "pickup did not raise the acquisition path");
+                    }
+                    for (int i = 0; i < 10; i++) Require(store.Commit("guest-" + i, "bear", out _), "guest seed failed");
+
+                    session.SignIn(false);
+                    now = 21;
+                    tick.Invoke(controller, null);
+                    Require(session.State == GameServicesState.TimedOut, "owner gate blocked authentication timeout");
+                    session.SignIn(true);
+                    backend.CompleteAuth(1, player: "owner-a");
+                    tick.Invoke(controller, null);
+                    prepare.Invoke(controller, null);
+                    tick.Invoke(controller, null);
+                    Acquire();
+                    Require(controller.NeedsAccountChoice && backend.SendCalls == 0, "unconfirmed guest total sent an achievement");
+                    Require(controller.ChooseAccount(false) && store.Total == 0, "keep-separate choice used guest receipts");
+                    tick.Invoke(controller, null);
+                    Acquire();
+                    Require(backend.SendCalls == 0, "keep-separate choice awarded guest progress");
+
+                    string other = CollectionStore.AccountOwnerKey("owner-b");
+                    Require(store.ConfirmAccountChoice(other, true, out _), "different owner seed failed");
+                    Acquire();
+                    Require(backend.SendCalls == 0, "different active owner sent an achievement");
+                    Require(store.ConfirmAccountChoice(session.AccountKey, true, out _), "confirmed merge failed");
+                    Acquire();
+                    Require(backend.SendCalls == 1, "matching and confirmed owner did not send earned achievement");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(host);
+                    DeleteIsolatedTestTree(directory);
+                }
+            }
+        }
+
+        static void WeekNineteenBackupFailure()
+        {
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "backup-failure-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                string path = Path.Combine(directory, "collection.json");
+                string backup = path + ".bak";
+                Directory.CreateDirectory(backup);
+                string sentinel = Path.Combine(backup, "existing.txt");
+                File.WriteAllText(sentinel, "preserve");
+                var store = new CollectionStore(path);
+                Require(store.Commit("committed", "bear", out bool added) && added && store.Total == 1 &&
+                    store.Error == null && !string.IsNullOrEmpty(store.BackupWarning), "post-commit backup failure hid committed data");
+                Require(new CollectionStore(path).Total == 1 && File.ReadAllText(sentinel) == "preserve",
+                    "primary did not survive or blocked backup path was changed");
+
+                string protectedPath = Path.Combine(directory, "protected.json");
+                var protectedStore = new CollectionStore(protectedPath);
+                Require(protectedStore.Commit("existing", "cat", out _), "primary/backup seed failed");
+                Require(protectedStore.Commit("newer-primary", "bear", out _), "distinct primary seed failed");
+                byte[] original = File.ReadAllBytes(protectedPath);
+                byte[] originalBackup = File.ReadAllBytes(protectedPath + ".bak");
+                Require(!original.SequenceEqual(originalBackup), "fixture primary and backup must differ");
+                bool injected = false;
+                var injection = typeof(CollectionStore).GetProperty("BeforePrimaryCommitForCheck",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                injection.SetValue(protectedStore, (Action)(() =>
+                {
+                    string staged = Directory.GetFiles(directory, "protected.json.bak.*.tmp").Single();
+                    Require(original.SequenceEqual(File.ReadAllBytes(staged)), "previous primary was not staged");
+                    Require(originalBackup.SequenceEqual(File.ReadAllBytes(protectedPath + ".bak")), "live backup changed before primary commit");
+                    injected = true;
+                    throw new IOException("synthetic failure before publishing primary");
+                }));
+                Require(!protectedStore.Commit("blocked", "bear", out _) && injected && protectedStore.Total == 2 &&
+                    protectedStore.Error != null && protectedStore.BackupWarning == null &&
+                    original.SequenceEqual(File.ReadAllBytes(protectedPath)) &&
+                    originalBackup.SequenceEqual(File.ReadAllBytes(protectedPath + ".bak")),
+                    "pre-commit failure changed primary, backup, or in-memory collection");
+            }
+            finally { DeleteIsolatedTestTree(directory); }
+        }
+
+        static void WeekNineteenCollectionRestart()
+        {
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "week19-check-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                string firstPath = Path.Combine(directory, "first.json");
+                string secondPath = Path.Combine(directory, "second.json");
+                string owner = CollectionStore.AccountOwnerKey("synthetic-owner");
+                string other = CollectionStore.AccountOwnerKey("other-owner");
+                var first = new CollectionStore(firstPath);
+                var second = new CollectionStore(secondPath);
+                foreach (var store in new[] { first, second })
+                {
+                    Require(store.Commit("shared", "bear", out _), "guest seed failed");
+                    Require(store.ConfirmAccountChoice(owner, true, out int copied) && copied == 1, "initial merge failed");
+                }
+
+                first = new CollectionStore(firstPath);
+                second = new CollectionStore(secondPath);
+                Require(first.IsGuestActive && first.Total == 1, "account activated before authentication");
+                Require(!first.TryRestoreAccountChoice(other, out _) && first.IsGuestActive, "another owner inherited the choice");
+                Require(first.TryRestoreAccountChoice(owner, out bool connected) && connected && first.Total == 1, "confirmed owner did not restore");
+                Require(second.TryRestoreAccountChoice(owner, out _), "second owner did not restore");
+
+                string stale = first.ExportActiveCloudSnapshot();
+                Require(first.Commit("offline-a", "rabbit", out _) && second.Commit("offline-b", "cat", out _), "offline writes failed");
+                var backend = new SnapshotSyncBackend();
+                int Sync(CollectionStore store, string returned)
+                {
+                    backend.ReadSnapshot = returned;
+                    int added = -1;
+                    backend.SynchronizeCollection(store.ExportActiveCloudSnapshot(), () => true, null, result =>
+                    {
+                        Require(result.Status == SavedGamesSyncStatus.Success &&
+                            store.MergeCloudSnapshot(result.SnapshotJson, out added), "fake SDK result was not applied");
+                    });
+                    return added;
+                }
+                Require(Sync(second, stale) == 0 && Sync(first, stale) == 0 && first.Total == 2 && second.Total == 2,
+                    "stale SDK read lost local progress or fabricated convergence");
+                string beforeB = second.ExportActiveCloudSnapshot();
+                Require(Sync(first, beforeB) == 1, "B to A union failed");
+                Require(Sync(second, first.ExportActiveCloudSnapshot()) == 1, "A to B union failed");
+                Require(Sync(first, beforeB) == 0 &&
+                    first.Total == 3 && second.Total == 3 && first.CountFor("cat") == 1 && second.CountFor("rabbit") == 1,
+                    "offline arrivals did not converge or replay changed totals");
+                Require(first.ConfirmAccountChoice(owner, true, out int reconnected) && reconnected == 0, "reconnecting duplicated guest data");
+
+                first.SetGuestActive();
+                Require(first.Commit("new-guest", "rabbit", out _) && first.GuestTotal == 2, "new guest receipt not preserved");
+                first = new CollectionStore(firstPath);
+                Require(!first.TryRestoreAccountChoice(owner, out _) && first.IsGuestActive, "new guest records bypassed selection");
+                Require(first.ConfirmAccountChoice(owner, false, out int separateAdded) && separateAdded == 0, "keep-separate selection failed");
+                first = new CollectionStore(firstPath);
+                Require(first.TryRestoreAccountChoice(owner, out connected) && !connected && first.Total == 3 && first.GuestTotal == 2,
+                    "keep-separate choice or collections did not survive restart");
+                Require(first.SetActiveOwner(other) && first.Commit("shared", "cat", out _), "conflicting account seed failed");
+                first.SetGuestActive();
+                byte[] beforeConflict = File.ReadAllBytes(firstPath);
+                Require(!first.ConfirmAccountChoice(other, true, out _) && first.IsGuestActive &&
+                    beforeConflict.SequenceEqual(File.ReadAllBytes(firstPath)), "failed merge changed the selection or save");
+                first = new CollectionStore(firstPath);
+                Require(!first.TryRestoreAccountChoice(other, out _) && first.IsGuestActive, "failed merge persisted a choice");
+            }
+            finally { DeleteIsolatedTestTree(directory); }
+        }
+
         static void WeekEighteenCollection()
         {
             string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "week18-check-" + Guid.NewGuid().ToString("N"));
@@ -595,6 +930,8 @@ namespace PickDoll.Checks
                 object syncBusy = typeof(GameServicesController).GetField("syncBusy", flags).GetValue(controller);
                 Require(syncBusy is bool && (bool)syncBusy, "review action did not queue a fresh retry");
                 Require(File.Exists(store.CloudConflictArchivePath(owner)), "retry removed the recovery archive");
+                // The fake deliberately leaves its second request pending and never writes.
+                typeof(GameServicesController).GetField("syncBusy", flags).SetValue(controller, false);
             }
             finally
             {

@@ -262,6 +262,12 @@ namespace GooglePlayGames.BasicApi.SavedGame
             bool prefetchDataOnConflict, ConflictCallback conflictCallback,
             Action<SavedGameRequestStatus, ISavedGameMetadata> completedCallback);
 
+        /// <summary>Opens a snapshot while the game-thread request remains current.
+        /// Invalidation prevents follow-up work without cancelling submitted tasks.</summary>
+        void OpenWithManualConflictResolution(string filename, DataSource source,
+            bool prefetchDataOnConflict, Func<bool> isCurrent, ConflictCallback conflictCallback,
+            Action<SavedGameRequestStatus, ISavedGameMetadata> completedCallback);
+
         /// <summary>
         /// Reads the binary data of the passed saved game. The passed metadata must be opened (i.e.
         /// <see cref="ISavedGameMetadata.IsOpen"/> returns true). The callback will always be executed

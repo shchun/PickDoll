@@ -69,7 +69,7 @@ namespace PickDoll
             if (session == null) return;
             if (services.NeedsAccountChoice)
             {
-                status.text = "Connect guest progress to this account?\nChoose one option below.";
+                status.text = "Connect guest progress to this account?\n" + services.SavedGamesMessage;
                 total.text = "GUEST " + services.GetGuestTotal() + "  ·  ACCOUNT " + services.GetPendingAccountTotal() + "  ·  COMBINED " + services.GetPendingMergePreview();
                 for (int i = 0; i < rows.Length; i++) rows[i].text = "";
                 action.gameObject.SetActive(false); connectGuest.gameObject.SetActive(true); keepGuest.gameObject.SetActive(true);
@@ -88,7 +88,9 @@ namespace PickDoll
                 default: status.text = "Sign in to send earned achievements."; break;
             }
             status.text = services.SavedGamesMessage + "\n" + status.text;
-            total.text = "LOCAL COLLECTION  " + session.Total;
+            if (!string.IsNullOrEmpty(services.CollectionBackupWarning))
+                status.text += "\n" + services.CollectionBackupWarning;
+            total.text = (services.IsAccountCollectionActive ? "ACCOUNT COLLECTION  " : "GUEST COLLECTION  ") + session.Total;
             for (int i = 0; i < rows.Length; i++)
             {
                 int threshold = session.Milestones[i].Threshold;
@@ -99,13 +101,14 @@ namespace PickDoll
                 rows[i].text = threshold + " COLLECTED   /   " + label;
             }
             bool pending = session.Milestones.Any(r => session.Total >= r.Threshold && session.MilestoneState(r.Threshold) != MilestoneSyncState.Sent);
-            bool retrySave = services.SavedGamesNeedsRetry;
             actionLabel.text = session.State == GameServicesState.SigningIn ? "SIGNING IN..." : services.SavedGamesNeedsReview
                 ? (services.CanAcknowledgeSavedGamesReview ? "REVIEW CONFLICT & RETRY SAVE" : "CONFLICT NEEDS SUPPORT REVIEW") :
-                session.IsAuthenticated ? (pending ? "RETRY SYNC" : retrySave ? "RETRY SAVE" : "CONNECTED") : "SIGN IN";
+                session.IsAuthenticated ? (services.SavedGamesSyncPending ? "SYNCING…" :
+                    services.CanManuallySync ? "SYNC AGAIN" : pending ? "RETRY ACHIEVEMENTS" : "CONNECTED") : "SIGN IN";
             action.gameObject.SetActive(true); connectGuest.gameObject.SetActive(false); keepGuest.gameObject.SetActive(false);
             action.interactable = session.State != GameServicesState.SigningIn &&
-                (services.CanAcknowledgeSavedGamesReview || session.CanSignIn && (!session.IsAuthenticated || pending || retrySave));
+                (services.CanAcknowledgeSavedGamesReview || session.CanSignIn &&
+                    (!session.IsAuthenticated || !services.SavedGamesSyncPending && (pending || services.CanManuallySync)));
         }
         static RectTransform Box(string name, Transform parent, Vector2 position, Vector2 size)
         {

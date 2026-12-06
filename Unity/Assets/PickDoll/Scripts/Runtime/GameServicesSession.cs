@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace PickDoll
 {
@@ -20,6 +22,16 @@ namespace PickDoll
         public bool RecoveryArchivePreserved;
         // The bundled SDK does not expose whether a successful read came from server or cache.
         public bool ServerReadConfirmed;
+        public bool SaveRequestAccepted;
+
+        public string LocalSyncStatus(bool newerProgressPending)
+        {
+            string status = SaveRequestAccepted
+                ? "Saved Games accepted the save request."
+                : "Saved Games snapshot compared with local progress.";
+            if (newerProgressPending) status += " Newer local progress is pending.";
+            return status + " Other devices are not verified.";
+        }
     }
 
     // Implementations deliver callbacks on the game thread. Neither this interface nor
@@ -35,7 +47,7 @@ namespace PickDoll
     public interface ISavedGamesBackend
     {
         bool SavedGamesAvailable { get; }
-        void SynchronizeCollection(string localSnapshotJson, Func<byte[], byte[], string> preserveConflict, Action<SavedGamesSyncResult> completed);
+        void SynchronizeCollection(string localSnapshotJson, Func<bool> isCurrent, Func<byte[], byte[], string> preserveConflict, Action<SavedGamesSyncResult> completed);
         void RunSyntheticProbe(string operation, string slot, string nonce, Action<SavedGamesSyncResult> completed);
     }
 
@@ -81,7 +93,14 @@ namespace PickDoll
         public GameServicesState State { get; private set; } = GameServicesState.Guest;
         public int Total => Math.Max(0, count());
         public bool IsAuthenticated => authenticated && !disposed;
-        public string AccountKey => IsAuthenticated ? CollectionStore.AccountOwnerKey(playerId) : "";
+        public string AccountKey => IsAuthenticated ? AccountOwnerKey(playerId) : "";
+
+        internal static string AccountOwnerKey(string playerId)
+        {
+            if (string.IsNullOrWhiteSpace(playerId)) return "";
+            using (var sha = SHA256.Create())
+                return string.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(playerId.Trim())).Select(b => b.ToString("x2")));
+        }
         public bool CanSignIn => !disposed && catalog.IsConfigured && backend.Availability == GameServicesAvailability.Ready;
         public IReadOnlyList<AchievementCatalog.Rule> Milestones => catalog.Rules;
 
@@ -187,7 +206,14 @@ namespace PickDoll
             return clock() < delivery.NextAttempt ? MilestoneSyncState.RetryWaiting : MilestoneSyncState.Pending;
         }
 
-        public void Tick()
+        internal bool IsCurrentPlatformAccount()
+        {
+            if (!IsAuthenticated) return false;
+            try { return string.Equals(playerId, backend.CurrentPlayerId, StringComparison.Ordinal); }
+            catch (Exception) { return false; }
+        }
+
+        public void Tick(bool allowAchievementSends = true)
         {
             if (disposed || paused) return;
             double now = clock();
@@ -205,7 +231,7 @@ namespace PickDoll
             {
                 if (delivery.InFlight && now >= delivery.Deadline)
                     CompleteDelivery(delivery, authGeneration, delivery.Generation, false);
-                if (!online() || delivery.Sent || delivery.InFlight || Total < delivery.Rule.Threshold ||
+                if (!allowAchievementSends || !online() || delivery.Sent || delivery.InFlight || Total < delivery.Rule.Threshold ||
                     delivery.Attempts >= MaxSendAttempts || now < delivery.NextAttempt) continue;
                 delivery.Attempts++; delivery.InFlight = true; delivery.Deadline = now + SendTimeout;
                 int auth = authGeneration, attempt = ++delivery.Generation;

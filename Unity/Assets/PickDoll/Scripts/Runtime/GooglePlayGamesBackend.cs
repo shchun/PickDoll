@@ -4,6 +4,8 @@ using System.Text;
 using UnityEngine;
 #if UNITY_ANDROID && !UNITY_EDITOR
 using GooglePlayGames;
+#endif
+#if UNITY_ANDROID || UNITY_EDITOR
 using GooglePlayGames.BasicApi;
 using GooglePlayGames.BasicApi.SavedGame;
 #endif
@@ -83,27 +85,41 @@ namespace PickDoll
 #endif
         }
 
-        public void SynchronizeCollection(string localSnapshotJson, Func<byte[], byte[], string> preserveConflict, Action<SavedGamesSyncResult> completed)
+        public void SynchronizeCollection(string localSnapshotJson, Func<bool> isCurrent, Func<byte[], byte[], string> preserveConflict, Action<SavedGamesSyncResult> completed)
         {
-            if (completed == null) return;
+            if (completed == null || isCurrent == null || !isCurrent()) return;
             if (!SavedGamesAvailable || string.IsNullOrWhiteSpace(localSnapshotJson))
             { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Unavailable, Error = "Saved Games is unavailable for this session." }); return; }
 #if UNITY_ANDROID && !UNITY_EDITOR
-            var client = PlayGamesPlatform.Instance.SavedGame;
+            SynchronizeCollectionWithClient(PlayGamesPlatform.Instance.SavedGame, localSnapshotJson, isCurrent, preserveConflict, completed);
+#else
+            completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Unavailable, Error = "Saved Games is only available in an authenticated Android player." });
+#endif
+        }
+
+#if UNITY_ANDROID || UNITY_EDITOR
+        public static void SynchronizeCollectionWithClient(ISavedGameClient client, string localSnapshotJson,
+            Func<bool> isCurrent, Func<byte[], byte[], string> preserveConflict, Action<SavedGamesSyncResult> completed)
+        {
+            if (!isCurrent()) return;
             string conflictError = null;
             bool conflictArchivePreserved = false;
             try
             {
                 client.OpenWithManualConflictResolution(CollectionSnapshotName, DataSource.ReadNetworkOnly, true,
+                    isCurrent,
                     (resolver, original, originalData, unmerged, unmergedData) =>
                     {
+                        if (!isCurrent()) return;
                         if (CollectionStore.TryMergeCloudSnapshots(originalData, unmergedData, out var merged))
                         {
+                            LocalDiagnostics.Write("saved_games", "stage=conflict_resolution_requested");
                             var update = new SavedGameMetadataUpdate.Builder().WithUpdatedDescription("PickDoll collection").Build();
-                            resolver.ResolveConflict(original, update, merged);
+                            if (isCurrent()) resolver.ResolveConflict(original, update, merged);
                         }
                         else
                         {
+                            LocalDiagnostics.Write("saved_games", "stage=conflict_review_required");
                             // The SDK requires a resolution. Archive both raw branches locally
                             // before selecting metadata and report failure; never claim a merge.
                             string archivePath = preserveConflict != null ? preserveConflict(originalData, unmergedData) : "";
@@ -111,41 +127,57 @@ namespace PickDoll
                             conflictError = !string.IsNullOrEmpty(archivePath)
                                 ? "Saved Games returned an incompatible conflict. A local recovery copy was preserved before the SDK kept its original branch. Review is required before retrying."
                                 : "Saved Games conflict payloads were incompatible and the local recovery archive failed; local collection remains unchanged. Do not retry until reviewed.";
-                            resolver.ChooseMetadata(original);
+                            if (isCurrent()) resolver.ChooseMetadata(original);
                         }
                     },
                     (status, metadata) =>
                     {
+                        if (!isCurrent()) return;
                         if (status != SavedGameRequestStatus.Success || metadata == null)
                         { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "Saved Games open failed: " + status }); return; }
                         if (conflictError != null)
                         { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = conflictError, RequiresReview = true, RecoveryArchivePreserved = conflictArchivePreserved }); return; }
                         client.ReadBinaryData(metadata, (readStatus, bytes) =>
                         {
+                            if (!isCurrent()) return;
                             if (readStatus != SavedGameRequestStatus.Success)
-                            { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "Saved Games read failed: " + readStatus }); return; }
+                            {
+                                LocalDiagnostics.Write("saved_games", "stage=pre_read_failed");
+                                completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "Saved Games read failed: " + readStatus });
+                                return;
+                            }
+                            LocalDiagnostics.Write("saved_games", "stage=pre_read_returned");
                             var cloud = bytes == null || bytes.Length == 0 ? Encoding.UTF8.GetBytes(CollectionStore.EmptyCloudSnapshot()) : bytes;
                             if (!CollectionStore.TryMergeCloudSnapshots(Encoding.UTF8.GetBytes(localSnapshotJson), cloud, out var mergedSnapshot))
                             { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "Local and cloud receipts conflict or the cloud save is invalid." }); return; }
                             int cloudCount = CollectionStore.CloudReceiptCount(Encoding.UTF8.GetString(cloud));
                             if (mergedSnapshot.SequenceEqual(cloud))
-                            { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success, SnapshotJson = Encoding.UTF8.GetString(mergedSnapshot), CloudReceiptCountBeforeSync = cloudCount, ServerReadConfirmed = false }); return; }
+                            {
+                                LocalDiagnostics.Write("saved_games", "stage=commit_skipped");
+                                completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success, SnapshotJson = Encoding.UTF8.GetString(mergedSnapshot), CloudReceiptCountBeforeSync = cloudCount, ServerReadConfirmed = false });
+                                return;
+                            }
                             var update = new SavedGameMetadataUpdate.Builder().WithUpdatedDescription("PickDoll collection").Build();
+                            if (!isCurrent()) return;
                             client.CommitUpdate(metadata, update, mergedSnapshot, (writeStatus, _) =>
                             {
+                                if (!isCurrent()) return;
+                                LocalDiagnostics.Write("saved_games", writeStatus == SavedGameRequestStatus.Success ? "stage=commit_accepted" : "stage=commit_failed");
                                 if (writeStatus == SavedGameRequestStatus.Success)
-                                    completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success, SnapshotJson = Encoding.UTF8.GetString(mergedSnapshot), CloudReceiptCountBeforeSync = cloudCount, ServerReadConfirmed = false });
+                                    completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success, SnapshotJson = Encoding.UTF8.GetString(mergedSnapshot), CloudReceiptCountBeforeSync = cloudCount, ServerReadConfirmed = false, SaveRequestAccepted = true });
                                 else completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "Saved Games write failed: " + writeStatus });
                             });
                         });
                     });
             }
             catch (Exception e)
-            { completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "Saved Games request failed: " + e.GetType().Name }); }
-#else
-            completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Unavailable, Error = "Saved Games is only available in an authenticated Android player." });
-#endif
+            {
+                if (isCurrent())
+                    completed(new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Failed, Error = "Saved Games request failed: " + e.GetType().Name });
+            }
         }
+
+#endif
 
         public void RunSyntheticProbe(string operation, string slot, string nonce, Action<SavedGamesSyncResult> completed)
         {

@@ -13,7 +13,13 @@ namespace PickDoll
     {
         [Serializable] public sealed class Receipt { public string ticket, species; }
         [Serializable] sealed class LegacySave { public int version; public List<Receipt> receipts = new List<Receipt>(); }
-        [Serializable] sealed class OwnerSave { public string owner; public List<Receipt> receipts = new List<Receipt>(); }
+        [Serializable] sealed class OwnerSave
+        {
+            public string owner;
+            public List<Receipt> receipts = new List<Receipt>();
+            public string guestChoice;
+            public int confirmedGuestCount;
+        }
         [Serializable] sealed class Save { public int version; public List<OwnerSave> owners = new List<OwnerSave>(); }
         [Serializable] sealed class CloudSave { public int schema; public List<Receipt> receipts = new List<Receipt>(); }
         [Serializable] sealed class ConflictArchive { public int version; public string owner, originalBase64, unmergedBase64, originalSha256, unmergedSha256; }
@@ -27,6 +33,10 @@ namespace PickDoll
         public string Path { get; }
         public string LegacyPath { get; }
         public string Error { get; private set; }
+        public string BackupWarning { get; private set; }
+#if UNITY_EDITOR
+        internal Action BeforePrimaryCommitForCheck { get; set; }
+#endif
         public bool RecoveredBackup { get; private set; }
         public int Total => ActiveReceipts.Count;
         public int GuestTotal => ReceiptsFor(GuestOwner).Count;
@@ -61,12 +71,7 @@ namespace PickDoll
             (owner != null && owner.Length == 64 && owner.All(c => c >= '0' && c <= '9' || c >= 'a' && c <= 'f'));
 
         // A one-way digest namespaces local files without persisting/logging the provider's player ID.
-        public static string AccountOwnerKey(string playerId)
-        {
-            if (string.IsNullOrWhiteSpace(playerId)) return "";
-            using (var sha = SHA256.Create())
-                return string.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(playerId.Trim())).Select(b => b.ToString("x2")));
-        }
+        public static string AccountOwnerKey(string playerId) => GameServicesSession.AccountOwnerKey(playerId);
 
         public bool SetActiveAccount(string playerId)
         {
@@ -80,6 +85,40 @@ namespace PickDoll
         }
 
         public void SetGuestActive() { activeOwner = GuestOwner; }
+
+        public bool TryRestoreAccountChoice(string ownerKey, out bool connectedGuest)
+        {
+            connectedGuest = false;
+            if (!IsValidOwner(ownerKey) || ownerKey == GuestOwner || readOnly) return false;
+            var owner = data.owners.FirstOrDefault(item => item.owner == ownerKey);
+            if (owner == null || owner.confirmedGuestCount != GuestTotal ||
+                (owner.guestChoice != "merge" && owner.guestChoice != "separate")) return false;
+            connectedGuest = owner.guestChoice == "merge";
+            return SetActiveOwner(ownerKey);
+        }
+
+        // Save the explicit choice and any copied receipts together before activating the account.
+        public bool ConfirmAccountChoice(string ownerKey, bool connectGuest, out int added)
+        {
+            added = 0;
+            if (!IsValidOwner(ownerKey) || ownerKey == GuestOwner || readOnly) return false;
+            var next = Clone(data);
+            var owner = GetOrCreate(next, ownerKey);
+            var guest = ReceiptsFor(GuestOwner);
+            int previousCount = owner.receipts.Count;
+            if (connectGuest)
+            {
+                if (!TryUnionReceipts(owner.receipts, guest, out var merged)) return false;
+                owner.receipts = merged;
+            }
+            owner.guestChoice = connectGuest ? "merge" : "separate";
+            owner.confirmedGuestCount = guest.Count;
+            if (!Persist(next)) return false;
+            data = next;
+            activeOwner = ownerKey;
+            added = owner.receipts.Count - previousCount;
+            return true;
+        }
 
         public int CountFor(string species) => ActiveReceipts.Count(r => r.species == species);
         public IReadOnlyList<Receipt> GetActiveReceipts() => Clone(ActiveReceipts);
@@ -349,19 +388,29 @@ namespace PickDoll
         bool MergeIntoActive(IEnumerable<Receipt> incoming, out int added)
         {
             added = 0;
-            var current = ActiveReceipts.ToDictionary(r => r.ticket, r => r.species, StringComparer.Ordinal);
+            var active = ActiveReceipts;
+            if (!TryUnionReceipts(active, incoming, out var merged)) return false;
+            added = merged.Count - active.Count;
+            if (added == 0) return true;
+            var next = Clone(data);
+            GetOrCreate(next, activeOwner).receipts = merged;
+            if (!Persist(next)) { added = 0; return false; }
+            data = next; Error = null; return true;
+        }
+
+        static bool TryUnionReceipts(IEnumerable<Receipt> local, IEnumerable<Receipt> incoming, out List<Receipt> merged)
+        {
+            merged = null;
+            var current = local.ToDictionary(r => r.ticket, r => r.species, StringComparer.Ordinal);
             foreach (var receipt in incoming)
             {
                 if (receipt == null || string.IsNullOrWhiteSpace(receipt.ticket) || string.IsNullOrWhiteSpace(receipt.species)) return false;
                 if (current.TryGetValue(receipt.ticket, out var species) && species != receipt.species) return false;
                 current[receipt.ticket] = receipt.species;
             }
-            added = current.Count - ActiveReceipts.Count;
-            if (added == 0) return true;
-            var next = Clone(data);
-            GetOrCreate(next, activeOwner).receipts = current.Select(pair => new Receipt { ticket = pair.Key, species = pair.Value }).OrderBy(r => r.ticket, StringComparer.Ordinal).ToList();
-            if (!Persist(next)) { added = 0; return false; }
-            data = next; Error = null; return true;
+            merged = current.Select(pair => new Receipt { ticket = pair.Key, species = pair.Value })
+                .OrderBy(r => r.ticket, StringComparer.Ordinal).ToList();
+            return true;
         }
 
         void RestoreOrMigrate()
@@ -427,6 +476,9 @@ namespace PickDoll
 
         bool Persist(Save next)
         {
+            string backup = Path + ".bak";
+            string stagedBackup = backup + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            bool previousPrimaryStaged = false;
             try
             {
                 var directory = System.IO.Path.GetDirectoryName(Path);
@@ -434,13 +486,54 @@ namespace PickDoll
                 var bytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(next, true));
                 if (bytes.Length > MaxSaveBytes) { Error = "Collection save exceeds the supported size."; return false; }
                 using (var stream = new FileStream(Path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None)) { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
-                if (TryReadCurrent(Path, out _)) File.Copy(Path, Path + ".bak", true);
+                if (TryReadCurrent(Path, out _))
+                {
+                    File.Copy(Path, stagedBackup);
+                    previousPrimaryStaged = true;
+                }
+#if UNITY_EDITOR
+                BeforePrimaryCommitForCheck?.Invoke();
+#endif
                 if (File.Exists(Path)) File.Replace(Path + ".tmp", Path, null); else File.Move(Path + ".tmp", Path);
-                try { if (!File.Exists(Path + ".bak")) File.Copy(Path, Path + ".bak"); } catch (IOException) { }
-                Error = null; return true;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
-            { Error = "Collection save failed: " + e.Message; Debug.LogError(Error); return false; }
+            {
+                RemoveStagedBackup(stagedBackup);
+                Error = "Collection save failed: " + e.Message;
+                Debug.LogError(Error);
+                return false;
+            }
+
+            // The primary is committed. A seed backup failure must not roll back in-memory state.
+            Error = null;
+            BackupWarning = null;
+            try
+            {
+                if (previousPrimaryStaged)
+                {
+                    if (File.Exists(backup)) File.Replace(stagedBackup, backup, null);
+                    else File.Move(stagedBackup, backup);
+                }
+                else if (!File.Exists(backup))
+                {
+                    File.Copy(Path, stagedBackup);
+                    File.Move(stagedBackup, backup);
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
+            {
+                BackupWarning = "Collection saved locally. Backup could not be updated.";
+                Debug.LogWarning(BackupWarning);
+            }
+            finally { RemoveStagedBackup(stagedBackup); }
+            return true;
+        }
+
+        static void RemoveStagedBackup(string stagedBackup)
+        {
+            try { if (File.Exists(stagedBackup)) File.Delete(stagedBackup); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         List<Receipt> ReceiptsFor(string owner) => data.owners.FirstOrDefault(x => x.owner == owner)?.receipts ?? new List<Receipt>();
@@ -451,6 +544,14 @@ namespace PickDoll
             existing = new OwnerSave { owner = owner, receipts = new List<Receipt>() }; save.owners.Add(existing); return existing;
         }
         static List<Receipt> Clone(IEnumerable<Receipt> source) => source.Select(r => new Receipt { ticket = r.ticket, species = r.species }).ToList();
-        static Save Clone(Save source) => new Save { version = source.version, owners = source.owners.Select(o => new OwnerSave { owner = o.owner, receipts = Clone(o.receipts) }).ToList() };
+        static Save Clone(Save source) => new Save
+        {
+            version = source.version,
+            owners = source.owners.Select(owner => new OwnerSave
+            {
+                owner = owner.owner, receipts = Clone(owner.receipts),
+                guestChoice = owner.guestChoice, confirmedGuestCount = owner.confirmedGuestCount
+            }).ToList()
+        };
     }
 }
