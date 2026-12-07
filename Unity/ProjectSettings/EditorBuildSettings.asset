@@ -6,7 +6,7 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/PickDoll/Scenes/Week20.unity
-    guid: bcc1bdca77902554ebe64e9f80b0964d
+    path: Assets/PickDoll/Scenes/Week21.unity
+    guid: 2e073f575423caa428d6e82ef8d6383a
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

@@ -9,11 +9,11 @@ using UnityEngine;
 
 namespace PickDoll.Editor
 {
-    // Batch-only packaging entry point for the already committed Week17 scene.
+    // Batch-only packaging entry point for the already committed game scene.
     // It validates inputs without generating or saving project assets.
     public static class WeekEighteenExistingAndroidBuild
     {
-        const string ScenePath = WeekTwentyBuilder.ScenePath;
+        const string ScenePath = WeekTwentyOneBuilder.ScenePath;
         const string ConfigurationPath = WeekSeventeenBuilder.ConfigurationPath;
         const string OutputArgument = "--pickdoll-week18-output=";
         const string OutputFileName = "PickDoll-week18.apk";
