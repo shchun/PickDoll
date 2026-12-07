@@ -50,6 +50,9 @@ namespace PickDoll.Editor
                     foreach (var angle in new[] { (name: "front", yaw: 0), (name: "oblique", yaw: -40), (name: "rear", yaw: 180) })
                     {
                         model.localRotation = Quaternion.Euler(0, angle.yaw, 0);
+                        // Discard the first render, which can show incorrect material contrast.
+                        if (count == 0)
+                            RenderPipeline.SubmitRenderRequest(camera, new UniversalRenderPipeline.SingleCameraRequest { destination = target });
                         string name = $"{count / 3 + 1:00}-{id}-{angle.name}.png";
                         bool captured = SaveFrame(camera, target, Path.Combine(path, name));
                         report.AppendLine($"{name} yaw={angle.yaw} {(captured ? "PASS" : "FAIL_EMPTY")}");
