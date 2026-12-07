@@ -14,7 +14,7 @@ namespace PickDoll
         private static void Activate()
         {
             if(WeekEighteenSavedGamesProbe.DirectIntentRequest)return;
-            if(!Environment.GetCommandLineArgs().Contains("--pickdoll-week03-test"))return;
+            if(WeekSeventeenCheckIsolation.ManualPlayRequested||!Environment.GetCommandLineArgs().Contains("--pickdoll-week03-test"))return;
             Application.runInBackground=true;new GameObject("Week03 Runtime Checks").AddComponent<WeekThreeSmoke>();
         }
         private IEnumerator Start()

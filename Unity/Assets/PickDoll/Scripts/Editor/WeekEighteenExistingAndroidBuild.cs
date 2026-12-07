@@ -13,7 +13,7 @@ namespace PickDoll.Editor
     // It validates inputs without generating or saving project assets.
     public static class WeekEighteenExistingAndroidBuild
     {
-        const string ScenePath = WeekSeventeenBuilder.ScenePath;
+        const string ScenePath = WeekTwentyBuilder.ScenePath;
         const string ConfigurationPath = WeekSeventeenBuilder.ConfigurationPath;
         const string OutputArgument = "--pickdoll-week18-output=";
         const string OutputFileName = "PickDoll-week18.apk";
@@ -193,7 +193,7 @@ namespace PickDoll.Editor
             if (sdkAsset && !string.Equals((sdkAsset.AppId ?? "").Trim(), configuration.applicationId.Trim(), StringComparison.Ordinal))
                 throw new BuildFailedException("The loaded Google Play Games settings asset has a different application ID.");
 
-            return "Inputs: committed Week17 scene; Development APK; Android IL2CPP; ARM64; min SDK 26; target SDK automatic; version 0.18.0 (code 24); public Play Games IDs and SDK setup settings matched.";
+            return "Inputs: committed Week20 scene; Development APK; Android IL2CPP; ARM64; min SDK 26; target SDK automatic; version 0.18.0 (code 24); public Play Games IDs and SDK setup settings matched.";
         }
 
         static string ReadUniqueSetting(string[] lines, string key)

@@ -14,7 +14,7 @@ namespace PickDoll
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Activate()
         {
-            if (WeekEighteenSavedGamesProbe.DirectIntentRequest || !WeekSeventeenCheckIsolation.Requested) return;
+            if (WeekSeventeenCheckIsolation.ManualPlayRequested || WeekEighteenSavedGamesProbe.DirectIntentRequest || !WeekSeventeenCheckIsolation.Requested) return;
             Application.runInBackground = true; new GameObject("Week17 UI check").AddComponent<WeekSeventeenSmoke>();
         }
         readonly List<string> results = new List<string>();

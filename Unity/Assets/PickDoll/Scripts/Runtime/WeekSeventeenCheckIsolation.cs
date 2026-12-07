@@ -13,6 +13,13 @@ namespace PickDoll
     {
         static readonly string[] args = Environment.GetCommandLineArgs();
         public const string Argument = "--pickdoll-week17-check";
+        public const string ManualPlayArgument = "--pickdoll-week20-manual-play";
+#if PICKDOLL_WEEK20_MANUAL_PLAYER && UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        public static bool ManualPlayRequested => true;
+#else
+        public static bool ManualPlayRequested => false;
+#endif
+        static bool manualPlayReady;
         static bool requested, probeRequested;
         static string root, rootBase, rootPathCategory = "os_temp", rootFailureType = "";
         static bool rootSelectionFailed;
@@ -21,6 +28,12 @@ namespace PickDoll
 #endif
         static WeekSeventeenCheckIsolation()
         {
+            if (ManualPlayRequested)
+            {
+                requested = true;
+                PrepareManualPlay();
+                return;
+            }
             WeekEighteenSavedGamesProbe.InitializeDirectIntentRequest();
             requested = args.Contains(Argument) || WeekEighteenSavedGamesProbe.IsolationRequested;
             probeRequested = WeekEighteenSavedGamesProbe.IsolationRequested;
@@ -41,9 +54,40 @@ namespace PickDoll
             }
         }
 
+        static void PrepareManualPlay()
+        {
+            // Keep every other PickDoll automation path out of this manual session.
+            if (!Debug.isDebugBuild || args.Count(a => a == ManualPlayArgument) != 1 ||
+                args.Any(a => a.StartsWith("--pickdoll-", StringComparison.Ordinal) && a != ManualPlayArgument))
+                return;
+            try
+            {
+                rootBase = NormalizeDirectory(Path.GetTempPath());
+                root = NormalizeDirectory(Path.Combine(rootBase, "PickDoll-Week20-" + Guid.NewGuid().ToString("N")));
+                if (!IsPathWithinBase(root, rootBase) || Directory.Exists(root) || File.Exists(root))
+                    return;
+                Directory.CreateDirectory(root);
+                manualPlayReady = !IsReparsePointIfPresent(root);
+            }
+            catch (Exception)
+            {
+                root = "";
+            }
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void InitializeBeforeSceneAwake()
         {
+            if (ManualPlayRequested)
+            {
+                if (manualPlayReady) Debug.Log("PICKDOLL_WEEK20_MANUAL_PLAY root=" + root);
+                else
+                {
+                    Debug.LogError("PICKDOLL_WEEK20_MANUAL_PLAY rejected");
+                    Application.Quit(1);
+                }
+                return;
+            }
             if (!WeekEighteenSavedGamesProbe.PrepareDirectIntentRequest()) return;
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (WeekEighteenSavedGamesProbe.IsAuthDiagnostic(WeekEighteenSavedGamesProbe.ResolvedIntentDecision))
@@ -123,8 +167,8 @@ namespace PickDoll
         public static bool RootSelectionFailed => rootSelectionFailed;
         public static string RootFailureType => rootFailureType;
         public static bool Requested => requested;
-        public static bool SuppressSceneStartup => WeekEighteenSavedGamesProbe.SuppressSceneStartup;
-        public static string RunId => requested && !string.IsNullOrEmpty(root) ? Path.GetFileName(root).Substring("PickDoll-Week17-".Length) : "";
+        public static bool SuppressSceneStartup => ManualPlayRequested ? !manualPlayReady : WeekEighteenSavedGamesProbe.SuppressSceneStartup;
+        public static string RunId => requested && !string.IsNullOrEmpty(root) ? Path.GetFileName(root).Substring((ManualPlayRequested ? "PickDoll-Week20-" : "PickDoll-Week17-").Length) : "";
         public static string Root => root;
         public static string DiagnosticsDirectory => System.IO.Path.Combine(root, "diagnostics");
         public static string PerformanceDirectory => System.IO.Path.Combine(root, "performance");
@@ -188,7 +232,7 @@ namespace PickDoll
         public static void RequireIsolatedPath(string path, string kind)
         {
             if (requested && !IsIsolatedPath(path))
-                throw new InvalidOperationException("Week17 check refused outside isolated run root: " + kind);
+                throw new InvalidOperationException("Isolated session refused path outside its run root: " + kind);
         }
     }
 }
