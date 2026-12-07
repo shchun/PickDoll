@@ -12,6 +12,9 @@ namespace PickDoll.Editor
         const string AssetFolder = "Assets/PickDoll/Prizes/Week21";
         const string WeavePath = "Assets/PickDoll/Materials/Week10 Fabric weave.asset";
 
+        public static void BuildManualWindows() =>
+            WeekTwentyBuilder.BuildIsolatedManualWindows(ScenePath, "21", "PICKDOLL_WEEK21_MANUAL_PLAYER");
+
         [MenuItem("PickDoll/Week 21/Generate Scene")]
         public static void Generate()
         {

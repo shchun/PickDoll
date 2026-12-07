@@ -58,25 +58,28 @@ namespace PickDoll.Editor
         }
 
         // Packages the committed scene without running Generate or changing PlayerSettings.
-        public static void BuildManualWindows()
+        public static void BuildManualWindows() =>
+            BuildIsolatedManualWindows(ScenePath, "20", "PICKDOLL_WEEK20_MANUAL_PLAYER");
+
+        internal static void BuildIsolatedManualWindows(string scenePath, string week, string playerDefine)
         {
             if (!Application.isBatchMode || EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
                 throw new BuildFailedException("Use Unity batch mode with -buildTarget Win64.");
-            if (!AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath))
-                throw new BuildFailedException("The committed Week20 scene is missing.");
-            string output = Path.Combine(Path.GetTempPath(), "PickDoll-Week20-ManualBuild-" + Guid.NewGuid().ToString("N"));
+            if (!AssetDatabase.LoadAssetAtPath<SceneAsset>(scenePath))
+                throw new BuildFailedException($"The committed Week{week} scene is missing.");
+            string output = Path.Combine(Path.GetTempPath(), $"PickDoll-Week{week}-ManualBuild-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(output);
             var result = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
-                scenes = new[] { ScenePath },
-                locationPathName = Path.Combine(output, "PickDoll-Week20.exe"),
+                scenes = new[] { scenePath },
+                locationPathName = Path.Combine(output, $"PickDoll-Week{week}.exe"),
                 target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.Development,
-                extraScriptingDefines = new[] { "PICKDOLL_WEEK20_MANUAL_PLAYER" }
+                extraScriptingDefines = new[] { playerDefine }
             });
             if (result.summary.result != BuildResult.Succeeded)
-                throw new BuildFailedException("Week20 manual Windows build failed: " + result.summary.result);
-            Debug.Log("PICKDOLL_WEEK20_MANUAL_BUILD path=" + result.summary.outputPath);
+                throw new BuildFailedException($"Week{week} manual Windows build failed: " + result.summary.result);
+            Debug.Log($"PICKDOLL_WEEK{week}_MANUAL_BUILD path=" + result.summary.outputPath);
         }
 
         public static void Check()

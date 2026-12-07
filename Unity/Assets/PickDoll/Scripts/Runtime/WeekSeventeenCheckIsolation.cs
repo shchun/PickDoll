@@ -13,8 +13,15 @@ namespace PickDoll
     {
         static readonly string[] args = Environment.GetCommandLineArgs();
         public const string Argument = "--pickdoll-week17-check";
-        public const string ManualPlayArgument = "--pickdoll-week20-manual-play";
-#if PICKDOLL_WEEK20_MANUAL_PLAYER && UNITY_STANDALONE_WIN && !UNITY_EDITOR
+#if PICKDOLL_WEEK21_MANUAL_PLAYER && UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        const string ManualPlayWeek = "21";
+#else
+        const string ManualPlayWeek = "20";
+#endif
+        public const string ManualPlayArgument = "--pickdoll-week" + ManualPlayWeek + "-manual-play";
+        const string ManualPlayRootPrefix = "PickDoll-Week" + ManualPlayWeek + "-";
+        const string ManualPlayLogPrefix = "PICKDOLL_WEEK" + ManualPlayWeek + "_MANUAL_PLAY";
+#if (PICKDOLL_WEEK20_MANUAL_PLAYER || PICKDOLL_WEEK21_MANUAL_PLAYER) && UNITY_STANDALONE_WIN && !UNITY_EDITOR
         public static bool ManualPlayRequested => true;
 #else
         public static bool ManualPlayRequested => false;
@@ -63,7 +70,7 @@ namespace PickDoll
             try
             {
                 rootBase = NormalizeDirectory(Path.GetTempPath());
-                root = NormalizeDirectory(Path.Combine(rootBase, "PickDoll-Week20-" + Guid.NewGuid().ToString("N")));
+                root = NormalizeDirectory(Path.Combine(rootBase, ManualPlayRootPrefix + Guid.NewGuid().ToString("N")));
                 if (!IsPathWithinBase(root, rootBase) || Directory.Exists(root) || File.Exists(root))
                     return;
                 Directory.CreateDirectory(root);
@@ -80,10 +87,10 @@ namespace PickDoll
         {
             if (ManualPlayRequested)
             {
-                if (manualPlayReady) Debug.Log("PICKDOLL_WEEK20_MANUAL_PLAY root=" + root);
+                if (manualPlayReady) Debug.Log(ManualPlayLogPrefix + " root=" + root);
                 else
                 {
-                    Debug.LogError("PICKDOLL_WEEK20_MANUAL_PLAY rejected");
+                    Debug.LogError(ManualPlayLogPrefix + " rejected");
                     Application.Quit(1);
                 }
                 return;
@@ -168,7 +175,7 @@ namespace PickDoll
         public static string RootFailureType => rootFailureType;
         public static bool Requested => requested;
         public static bool SuppressSceneStartup => ManualPlayRequested ? !manualPlayReady : WeekEighteenSavedGamesProbe.SuppressSceneStartup;
-        public static string RunId => requested && !string.IsNullOrEmpty(root) ? Path.GetFileName(root).Substring((ManualPlayRequested ? "PickDoll-Week20-" : "PickDoll-Week17-").Length) : "";
+        public static string RunId => requested && !string.IsNullOrEmpty(root) ? Path.GetFileName(root).Substring((ManualPlayRequested ? ManualPlayRootPrefix : "PickDoll-Week17-").Length) : "";
         public static string Root => root;
         public static string DiagnosticsDirectory => System.IO.Path.Combine(root, "diagnostics");
         public static string PerformanceDirectory => System.IO.Path.Combine(root, "performance");
