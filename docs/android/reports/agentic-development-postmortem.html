@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PickDoll 에이전트 개발 중간 회고</title>
+<style>
+:root{color-scheme:light}body{margin:0;background:#faf5f7;color:#29212d;font:1rem/1.75 system-ui,sans-serif}main{max-width:760px;margin:auto;padding:clamp(16px,4vw,40px)}header{padding:clamp(22px,5vw,40px);background:#33243c;color:#fff;border-radius:18px}header p{margin:.6em 0 0}h1{line-height:1.2;font-size:clamp(1.8rem,5vw,2.75rem);margin:.25em 0}h2{line-height:1.35;margin:0 0 .65em}section{background:white;border:1px solid #e8dbe3;margin:18px 0;padding:clamp(16px,4vw,27px);border-radius:12px}a{color:#842d54}nav{margin:1rem 0}li+li{margin-top:.6em}
+</style>
+</head>
+<body><main>
+<nav aria-label="PickDoll 문서"><a href="../../index.html">PickDoll 문서 모음</a></nav>
+<header><p>2026년 12월 9일 · 24주차 진행 중 · 초안</p>
+<h1>PickDoll 에이전트 개발 중간 회고</h1>
+<p>인형 뽑기 게임을 만들면서, 사람이 자리를 비운 동안 에이전트들이 구현과 검증을 어디까지 이어갈 수 있는지 경험했다.</p></header>
+<section><h2>왜 일을 나누기 시작했나</h2>
+<p>초반에는 한 에이전트가 구현부터 검증까지 맡는 편이 간단해 보였다. 작업이 늘자 여러 실험과 기기 검증이 한 대화에 쌓였다. 그때부터 감독이 범위와 자원 점유를 관리하고, 구현 담당이 커밋을 만들고, 독립 테스트 담당이 별도 작업 공간에서 그 커밋을 확인하는 방식으로 바꿨다.</p>
+<p>사용자가 보기에 이 방식의 실질적인 성과는 반나절 정도 자리를 비워도 개발과 검증이 이어졌다는 점이다. 이는 프로젝트를 운영하며 얻은 관찰이다.</p></section>
+<section><h2>효과가 있었던 사례</h2>
+<ul><li><strong>Windows 조준 검증.</strong> 짧은 자동 입력으로는 집게가 충분히 움직이지 않았다. 창과 실행 로그를 먼저 대조한 뒤 방향키와 조이스틱을 실제로 누르고 있는 입력으로 바꾸자 조준과 집기가 가능했다. 신규 3종의 트레이 수령까지 확인했다. <a href="https://github.com/shchun/PickDoll/pull/34">21주차 PR</a></li>
+<li><strong>실기기 시험의 역할 분담.</strong> Fold5 접기·펼치기, 잠금 해제, 스피커 청취는 사용자가 수행했다. 테스트 담당은 단계마다 앱 복귀와 수령 로그를 대조하고, 이어진 30분 시험에서 실제 표시 프레임 표본과 Unity 프레임 시간을 구분했다. 30분 시험은 도감 그리드 적용 전 빌드에서 수행했다. <a href="https://github.com/shchun/PickDoll/releases/tag/v0.18.0-beta.4">23주차 베타와 결과 보고서</a></li>
+<li><strong>세션 교체.</strong> 감독 및 테스트 대화에 재연결 문제가 생겼을 때, 남아 있던 커밋·검증 보고·현황 기록으로 새 대화에서 작업을 이어갔다. 이전 작업의 착수 여부와 자원 점유를 확인한 뒤 시험을 다시 배정했다.</li></ul></section>
+<section><h2>어디에서 놓치기 쉬웠나</h2>
+<p>차수별 보고서 형식이 달라 검증 환경과 빌드를 비교하기 어려웠다. 화면 캡처가 실제 시험 창의 것인지, 정해진 자세의 시험이 자연 배치에서도 재현됐는지, 어떤 단계가 미실행인지도 명시해야 했다. 테스트 담당의 실행 기록에 정확한 커밋과 환경을 남기고, 차수 마감 스킬에 HTML 보고서와 PR·릴리즈 대조를 넣었다.</p>
+<p>앞으로 같은 누락이 반복되면 문서 담당을 두는 방안을 검토한다. 신규 인형을 자주 추가하게 되면 인형 디자이너가 실루엣·재질·표정과 품평 이력을 이어가는 역할도 검토할 수 있다. 두 역할 모두 아직 운영 여부를 결정하지 않았다.</p></section>
+<section><h2>최종 회고에 추가할 내용</h2>
+<p>현재 24주차에서는 RC1과 Play 내부 테스트를 준비하고 있다. Play 설치본의 로그인·업적·클라우드 복원 결과와 실제 출시 여부는 최종 회고에 추가할 예정이다. 에이전트에게 맡겨 이어진 작업과 사람이 결정하거나 조작해야 했던 지점도 함께 돌아본다. <a href="https://github.com/shchun/PickDoll/issues/39">24주차 이슈</a></p></section>
+</main></body></html>
