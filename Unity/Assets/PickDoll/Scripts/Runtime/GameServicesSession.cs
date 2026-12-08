@@ -59,12 +59,13 @@ namespace PickDoll
             public readonly string Id;
             public Rule(int threshold, string id) { Threshold = threshold; Id = (id ?? "").Trim(); }
         }
+        internal const int FirstThreshold = 10, SecondThreshold = 20, ThirdThreshold = 50;
         readonly Rule[] rules;
         public IReadOnlyList<Rule> Rules => Array.AsReadOnly(rules);
         public bool IsConfigured { get; }
         public AchievementCatalog(string ten, string twenty, string fifty)
         {
-            rules = new[] { new Rule(10, ten), new Rule(20, twenty), new Rule(50, fifty) };
+            rules = new[] { new Rule(FirstThreshold, ten), new Rule(SecondThreshold, twenty), new Rule(ThirdThreshold, fifty) };
             IsConfigured = rules.All(r => r.Id.Length > 0) && rules.Select(r => r.Id).Distinct(StringComparer.Ordinal).Count() == rules.Length;
         }
     }
