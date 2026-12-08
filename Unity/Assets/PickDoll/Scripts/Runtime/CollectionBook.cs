@@ -54,7 +54,9 @@ namespace PickDoll {
   }
   private void CreatePreviewModel(Rigidbody body,bool showMaterials){
    preview=new GameObject("Preview model").transform;preview.SetParent(stage,false);
-   foreach(var source in body.GetComponentsInChildren<MeshRenderer>(true).Where(r=>r.enabled)) {var filter=source.GetComponent<MeshFilter>();if(!filter||!filter.sharedMesh)continue;var part=new GameObject(source.name,typeof(MeshFilter),typeof(MeshRenderer));part.layer=30;part.transform.SetParent(preview,false);part.transform.localPosition=body.transform.InverseTransformPoint(source.transform.position);part.transform.localRotation=Quaternion.Inverse(body.rotation)*source.transform.rotation;part.transform.localScale=source.transform.lossyScale;part.GetComponent<MeshFilter>().sharedMesh=filter.sharedMesh;part.GetComponent<Renderer>().sharedMaterials=showMaterials?source.sharedMaterials:Enumerable.Repeat(silhouette,source.sharedMaterials.Length).ToArray();}
+   // Read positions and rotations from the same displayed pose, even during physics interpolation.
+   var inverseRotation=Quaternion.Inverse(body.transform.rotation);
+   foreach(var source in body.GetComponentsInChildren<MeshRenderer>(true).Where(r=>r.enabled)) {var filter=source.GetComponent<MeshFilter>();if(!filter||!filter.sharedMesh)continue;var part=new GameObject(source.name,typeof(MeshFilter),typeof(MeshRenderer));part.layer=30;part.transform.SetParent(preview,false);part.transform.localPosition=body.transform.InverseTransformPoint(source.transform.position);part.transform.localRotation=inverseRotation*source.transform.rotation;part.transform.localScale=source.transform.lossyScale;part.GetComponent<MeshFilter>().sharedMesh=filter.sharedMesh;part.GetComponent<Renderer>().sharedMaterials=showMaterials?source.sharedMaterials:Enumerable.Repeat(silhouette,source.sharedMaterials.Length).ToArray();}
    preview.localRotation=Quaternion.Euler(0,-20,0);previewCamera.transform.localPosition=new Vector3(0,.08f,-1);previewCamera.transform.LookAt(stage.position+Vector3.up*.08f);
   }
 #if UNITY_EDITOR
