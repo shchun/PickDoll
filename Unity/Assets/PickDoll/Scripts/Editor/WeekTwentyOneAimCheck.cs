@@ -80,7 +80,7 @@ namespace PickDoll.Editor
             Vector2 start = machine.Aim;
             report.AppendLine(FormattableString.Invariant($"scene={scene.path} dt={StepSeconds:F2} start={start.ToString("F4")} label={label.text}"));
             Require(cycle.Phase == ClawCycle.Stage.Ready && !cycle.CanPress && !grab.interactable &&
-                label.text == "MOVE TO AIM", "Grab must start disabled over the chute.");
+                label.text == KoreanUi.MoveToAim, "Grab must start disabled over the chute.");
             ExecuteEvents.Execute(grab.gameObject, pointer, ExecuteEvents.pointerClickHandler);
             Require(cycle.Phase == ClawCycle.Stage.Ready, "Disabled Grab started a cycle.");
 
@@ -103,7 +103,7 @@ namespace PickDoll.Editor
             Vector2 end = machine.Aim;
             report.AppendLine(FormattableString.Invariant(
                 $"held={HoldSteps * StepSeconds:F2}s threshold_step={enabledStep} end={end.ToString("F4")} delta_x={end.x - start.x:F4} delta_z={end.y - start.y:F4} label={label.text}"));
-            Require(enabledStep > 0 && cycle.CanPress && grab.interactable && label.text == "GRAB!" &&
+            Require(enabledStep > 0 && cycle.CanPress && grab.interactable && label.text == KoreanUi.Grab &&
                 end.x > start.x && Mathf.Abs(end.y - start.y) < .001f, "Sustained aim must enable Grab across the chute boundary.");
 
             ExecuteEvents.Execute(joystick.gameObject, pointer, ExecuteEvents.pointerUpHandler);
@@ -115,7 +115,7 @@ namespace PickDoll.Editor
             ExecuteEvents.Execute(grab.gameObject, pointer, ExecuteEvents.pointerClickHandler);
             refreshHud();
             report.AppendLine($"grab_click_phase={cycle.Phase} label={label.text} receipts={cycle.receiver.Count}");
-            Require(cycle.Phase == ClawCycle.Stage.Preparing && !grab.interactable && label.text == "ON MY WAY..." &&
+            Require(cycle.Phase == ClawCycle.Stage.Preparing && !grab.interactable && label.text == KoreanUi.Busy &&
                 cycle.receiver.Store == null && cycle.receiver.Count == 0, "Grab click must start the normal automatic cycle.");
         }
 

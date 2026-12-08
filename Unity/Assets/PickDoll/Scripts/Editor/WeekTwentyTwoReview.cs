@@ -95,20 +95,34 @@ namespace PickDoll.Editor
             InvokeAwake(book);
             typeof(PrizeReceiver).GetProperty(nameof(PrizeReceiver.Store)).SetValue(cycle.receiver, store);
             book.Refresh();
-            var rows = (Text[])typeof(CollectionBook).GetField("entries", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(book);
-            var report = new List<string> { "catalog=12 round=7 eligible=12 layouts=2048 legacy=7" };
-            for (int i = 0; i < rows.Length; i++)
-            {
-                Color32 color = rows[i].color;
-                bool discovered = i < 7;
-                Require(discovered ? rows[i].text.EndsWith("     1", StringComparison.Ordinal) &&
-                    color.Equals((Color32)new Color(1, .93f, .88f)) : rows[i].text == "Undiscovered" &&
-                    color.Equals(new Color32(176, 176, 176, 255)), "Incorrect catalog row " + Species[i]);
-                report.Add($"{Species[i]} text={rows[i].text} color=#{color.r:X2}{color.g:X2}{color.b:X2}");
-            }
             var canvas = UnityEngine.Object.FindAnyObjectByType<Canvas>();
             var safe = canvas.transform.Find("Safe Area");
             var modal = safe.Find("Collection modal");
+            var list = modal.GetComponentInChildren<ScrollRect>(true);
+            var cards = list.content.Cast<Transform>().Select(card => card.GetComponentsInChildren<Text>(true)).ToArray();
+            Require(cards.Length == Species.Length && cards.All(card => card.Length == 2),
+                "Expected one name and one quantity per catalog card.");
+            var registeredColor = (Color32)new Color(1, .93f, .88f);
+            var undiscoveredColor = new Color32(176, 176, 176, 255);
+            void CheckCard(int index, bool discovered)
+            {
+                var identity = book.models[index].GetComponent<PrizeIdentity>();
+                var name = cards[index][0];
+                var quantity = cards[index][1];
+                Require(discovered
+                    ? name.text == KoreanUi.PrizeName(identity.SpeciesId, identity.displayName) &&
+                        quantity.text == "1" && ((Color32)name.color).Equals(registeredColor) &&
+                        ((Color32)quantity.color).Equals(registeredColor)
+                    : name.text == KoreanUi.Undiscovered && string.IsNullOrEmpty(quantity.text) &&
+                        ((Color32)name.color).Equals(undiscoveredColor), "Incorrect catalog card " + Species[index]);
+            }
+            var report = new List<string> { "catalog=12 round=7 eligible=12 layouts=2048 legacy=7" };
+            for (int i = 0; i < cards.Length; i++)
+            {
+                CheckCard(i, i < 7);
+                Color32 color = cards[i][0].color;
+                report.Add($"{Species[i]} text={cards[i][0].text} quantity={cards[i][1].text} color=#{color.r:X2}{color.g:X2}{color.b:X2}");
+            }
             foreach (Transform panel in safe) panel.gameObject.SetActive(panel == modal);
             var camera = Camera.main;
             const int captureLayer = 30;
@@ -120,14 +134,20 @@ namespace PickDoll.Editor
             canvas.renderMode = RenderMode.ScreenSpaceCamera;
             canvas.worldCamera = camera;
             canvas.planeDistance = camera.nearClipPlane + .1f;
-            CaptureCamera(camera, Path.Combine(root, "catalog-rows.png"));
+            CaptureCamera(camera, Path.Combine(root, "catalog-rows.png"), () =>
+            {
+                typeof(CollectionBook).GetMethod("LayoutCards", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(book, null);
+                list.verticalNormalizedPosition = 0;
+            });
             foreach (var id in Species.Skip(7))
                 Require(store.Commit("new-" + id, id, out bool added) && added, "Could not register " + id);
             book.Refresh();
-            Require(rows.All(row => row.text.EndsWith("     1", StringComparison.Ordinal) &&
-                ((Color32)row.color).Equals((Color32)new Color(1, .93f, .88f))) &&
-                new CollectionStore(savePath).Total == 12, "Discovery did not restore the registered row style.");
-            report.Add("All five gray rows restored the discovered foreground after receipt and refresh.");
+            for (int i = 0; i < cards.Length; i++) CheckCard(i, true);
+            var reopened = new CollectionStore(savePath);
+            Require(reopened.Total == Species.Length && Species.All(id => reopened.CountFor(id) == 1) &&
+                File.ReadAllText(oldPath) == legacy, "Reopened save lost receipts or changed the legacy save.");
+            report.Add("All five gray cards restored the discovered foreground after receipt and refresh.");
+            report.Add("Reopened save has one receipt per species and preserves the legacy file.");
             File.WriteAllLines(Path.Combine(root, "catalog.txt"), report);
         }
 
@@ -257,7 +277,7 @@ namespace PickDoll.Editor
             CaptureCamera(camera, Path.Combine(root, "cabinet-five.png"));
         }
 
-        static void CaptureCamera(Camera camera, string path)
+        static void CaptureCamera(Camera camera, string path, Action afterCanvasLayout = null)
         {
             var target = new RenderTexture(900, 1200, 24);
             var image = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
@@ -269,6 +289,7 @@ namespace PickDoll.Editor
                 camera.rect = new Rect(0, 0, 1, 1);
                 camera.aspect = (float)target.width / target.height;
                 Canvas.ForceUpdateCanvases();
+                afterCanvasLayout?.Invoke();
                 var request = new UniversalRenderPipeline.SingleCameraRequest { destination = target };
                 RenderPipeline.SubmitRenderRequest(camera, request);
                 RenderPipeline.SubmitRenderRequest(camera, request);

@@ -13,20 +13,40 @@ namespace PickDoll
     {
         static readonly string[] args = Environment.GetCommandLineArgs();
         public const string Argument = "--pickdoll-week17-check";
-#if PICKDOLL_WEEK21_MANUAL_PLAYER && UNITY_STANDALONE_WIN && !UNITY_EDITOR
+#if (PICKDOLL_WEEK21_MANUAL_PLAYER || PICKDOLL_WEEK21_INPUT_PLAYER) && UNITY_STANDALONE_WIN && !UNITY_EDITOR
         const string ManualPlayWeek = "21";
 #else
         const string ManualPlayWeek = "20";
 #endif
         public const string ManualPlayArgument = "--pickdoll-week" + ManualPlayWeek + "-manual-play";
+#if PICKDOLL_WEEK21_INPUT_PLAYER && DEVELOPMENT_BUILD && UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        const string ManualPlayRootPrefix = "PickDoll-Week21-Input-";
+        const string ManualPlayLogPrefix = "PICKDOLL_WEEK21_INPUT_CHECK";
+        internal static bool WindowsInputReady => manualPlayReady;
+        internal static Vector2Int WindowsInputSize { get; private set; }
+#else
         const string ManualPlayRootPrefix = "PickDoll-Week" + ManualPlayWeek + "-";
         const string ManualPlayLogPrefix = "PICKDOLL_WEEK" + ManualPlayWeek + "_MANUAL_PLAY";
-#if (PICKDOLL_WEEK20_MANUAL_PLAYER || PICKDOLL_WEEK21_MANUAL_PLAYER) && UNITY_STANDALONE_WIN && !UNITY_EDITOR
+#endif
+#if (PICKDOLL_WEEK20_MANUAL_PLAYER || PICKDOLL_WEEK21_MANUAL_PLAYER || (PICKDOLL_WEEK21_INPUT_PLAYER && DEVELOPMENT_BUILD)) && UNITY_STANDALONE_WIN && !UNITY_EDITOR
         const bool WindowsManualPlayRequested = true;
 #else
         const bool WindowsManualPlayRequested = false;
 #endif
-        public static bool ManualPlayRequested => WindowsManualPlayRequested || WeekTwentyTwoPoseFixture.Requested;
+        public static bool ManualPlayRequested => WindowsManualPlayRequested || WeekTwentyTwoPoseFixture.Requested || GuestPlayRequested;
+        internal const string GuestPlayExtra = "pickdoll.week23.guest";
+        internal static bool GuestPlayRequested { get; private set; }
+        static bool guestPlayValid, guestPlayReady;
+
+        internal static bool IsValidGuestPlayRequest(bool enabled, bool conflict, string[] launchArgs) =>
+            enabled && !conflict && !launchArgs.Any(a => a.StartsWith("--pickdoll-", StringComparison.Ordinal));
+
+        // Called during intent inspection, before the isolated root is chosen.
+        internal static void InspectGuestPlayIntent(bool enabled, bool conflict)
+        {
+            GuestPlayRequested = true;
+            guestPlayValid = IsValidGuestPlayRequest(enabled, conflict, args);
+        }
         static bool manualPlayReady, poseReady;
         internal static bool PoseFixtureActive => WeekTwentyTwoPoseFixture.Requested && poseReady;
         static bool requested, probeRequested;
@@ -44,7 +64,7 @@ namespace PickDoll
                 return;
             }
             WeekEighteenSavedGamesProbe.InitializeDirectIntentRequest();
-            requested = args.Contains(Argument) || WeekEighteenSavedGamesProbe.IsolationRequested || WeekTwentyTwoPoseFixture.Requested;
+            requested = args.Contains(Argument) || WeekEighteenSavedGamesProbe.IsolationRequested || ManualPlayRequested;
             probeRequested = WeekEighteenSavedGamesProbe.IsolationRequested;
             try { root = CreateRoot(); }
             catch (Exception e)
@@ -66,9 +86,14 @@ namespace PickDoll
         static void PrepareManualPlay()
         {
             // Keep every other PickDoll automation path out of this manual session.
+#if PICKDOLL_WEEK21_INPUT_PLAYER && DEVELOPMENT_BUILD && UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            WindowsInputSize = WeekTwentyOneInputReview.ParseSize(args);
+            if (!Debug.isDebugBuild || WindowsInputSize == Vector2Int.zero) return;
+#else
             if (!Debug.isDebugBuild || args.Count(a => a == ManualPlayArgument) != 1 ||
                 args.Any(a => a.StartsWith("--pickdoll-", StringComparison.Ordinal) && a != ManualPlayArgument))
                 return;
+#endif
             try
             {
                 rootBase = NormalizeDirectory(Path.GetTempPath());
@@ -97,23 +122,27 @@ namespace PickDoll
                 }
                 return;
             }
-            if (WeekTwentyTwoPoseFixture.Requested)
+            if (GuestPlayRequested || WeekTwentyTwoPoseFixture.Requested)
             {
+                string session = GuestPlayRequested ? "week23-guest" : "week22-pose";
+                string logPrefix = GuestPlayRequested ? "PICKDOLL_WEEK23_GUEST" : "PICKDOLL_WEEK22_POSE";
+                bool valid = GuestPlayRequested ? guestPlayValid : WeekTwentyTwoPoseFixture.Valid;
                 try
                 {
-                    if (!WeekTwentyTwoPoseFixture.Valid || WeekEighteenSavedGamesProbe.IsolationRequested ||
+                    if (!valid || WeekEighteenSavedGamesProbe.IsolationRequested ||
                         rootSelectionFailed || rootPathCategory != "app_cache" || !IsIsolatedPath(root) ||
                         !IsPathWithinBase(root, rootBase) || Directory.Exists(root) || File.Exists(root))
-                        throw new InvalidOperationException("Invalid or conflicting pose fixture request.");
+                        throw new InvalidOperationException("Invalid or conflicting Android manual session request.");
                     Directory.CreateDirectory(root);
-                    if (IsReparsePointIfPresent(root)) throw new InvalidOperationException("Invalid pose fixture directory.");
-                    using (File.Open(Path.Combine(root, "week22-pose-session"), FileMode.CreateNew)) { }
-                    poseReady = true;
-                    Debug.Log("PICKDOLL_WEEK22_POSE_READY root=" + root);
+                    if (IsReparsePointIfPresent(root)) throw new InvalidOperationException("Invalid Android manual session directory.");
+                    using (File.Open(Path.Combine(root, session + "-session"), FileMode.CreateNew)) { }
+                    guestPlayReady = GuestPlayRequested;
+                    poseReady = !GuestPlayRequested;
+                    Debug.Log(logPrefix + "_READY root=" + root);
                 }
                 catch (Exception e)
                 {
-                    Debug.LogError("PICKDOLL_WEEK22_POSE_REJECTED " + e.GetType().Name);
+                    Debug.LogError(logPrefix + "_REJECTED " + e.GetType().Name);
                     Application.Quit(1);
                 }
                 return;
@@ -198,6 +227,7 @@ namespace PickDoll
         public static string RootFailureType => rootFailureType;
         public static bool Requested => requested;
         public static bool SuppressSceneStartup => WindowsManualPlayRequested ? !manualPlayReady :
+            GuestPlayRequested ? !guestPlayReady :
             WeekTwentyTwoPoseFixture.Requested ? !poseReady : WeekEighteenSavedGamesProbe.SuppressSceneStartup;
         public static string RunId => requested && !string.IsNullOrEmpty(root) ? Path.GetFileName(root).Substring((WindowsManualPlayRequested ? ManualPlayRootPrefix : "PickDoll-Week17-").Length) : "";
         public static string Root => root;

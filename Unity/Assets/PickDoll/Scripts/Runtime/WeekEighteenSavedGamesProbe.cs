@@ -84,9 +84,20 @@ namespace PickDoll
                         string payload = payloadType == IntentExtraValueType.String ? payloadBox.Call<string>("toString") : null;
                         intentExtraTypesValid = AreDirectIntentExtraTypesValid(markerType, payloadType, liveType);
 #if DEVELOPMENT_BUILD
+                        using (var guest = ReadBundleValue(extras, WeekSeventeenCheckIsolation.GuestPlayExtra, out bool hasGuest, out var guestType))
                         using (var pose = ReadBundleValue(extras, WeekTwentyTwoPoseFixture.IntentExtra, out bool hasPose, out var poseType))
+                        {
+                            if (hasGuest)
+                            {
+                                bool guestConflict = hasPose || intentInputObserved ||
+                                    intent.Call<bool>("hasExtra", "pickdoll.soak") ||
+                                    intent.Call<bool>("hasExtra", "pickdoll.soak.seconds");
+                                WeekSeventeenCheckIsolation.InspectGuestPlayIntent(
+                                    guestType == IntentExtraValueType.Boolean && guest.Call<bool>("booleanValue"), guestConflict);
+                            }
                             WeekTwentyTwoPoseFixture.InspectIntent(hasPose,
-                                poseType == IntentExtraValueType.String ? pose.Call<string>("toString") : null, intentInputObserved);
+                                poseType == IntentExtraValueType.String ? pose.Call<string>("toString") : null, intentInputObserved || hasGuest);
+                        }
 #endif
                         candidateDecision = ResolveDirectIntentRequest(hasMarker, marker, hasPayload, payload,
                             hasLive, live, true, commandLineRequested, intentExtraTypesValid, out intentOperation, out intentSlot);
