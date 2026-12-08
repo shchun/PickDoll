@@ -26,6 +26,7 @@ namespace PickDoll
         public bool naturalArrangement;
         public struct Pose {public Vector3 position;public Quaternion rotation;}
         public void Restock() {
+            if(WeekTwentyTwoPoseFixture.TryRestock(this))return;
             if(naturalArrangement){ApplyNatural(Environment.TickCount);return;}
             var slots=Layout(Environment.TickCount,prizes.Length);
             for(int i=0;i<prizes.Length;i++) {
