@@ -41,7 +41,7 @@ namespace PickDoll
                 Label("수집",score,new Vector2(.5f,.5f),new Vector2(0,27),new Vector2(160,22),15,cream);
                 count=Label("0",score,new Vector2(.5f,.5f),new Vector2(0,-15),new Vector2(160,56),38,Color.white);
                 Button("VIEW",safe,new Vector2(.5f,1),new Vector2(0,-40),new Vector2(116,52),()=>orbit.NextPreset(),new Color(.30f,.14f,.26f,.8f),18);
-                zoomText=Label("",safe,new Vector2(.5f,0),new Vector2(0,460),new Vector2(760,30),18,cream);
+                zoomText=CameraGuide(new Vector2(.5f,0),new Vector2(0,460));
             }else {
             Label("PickDoll",safe,new Vector2(0,1),new Vector2(205,-65),new Vector2(330,74),48,cream,TextAnchor.MiddleLeft);
             Label("인형 뽑기",safe,new Vector2(0,1),new Vector2(205,-112),new Vector2(330,32),18,new Color(1,.64f,.76f),TextAnchor.MiddleLeft);
@@ -49,7 +49,7 @@ namespace PickDoll
             Label("수집",score,new Vector2(.5f,.5f),new Vector2(0,28),new Vector2(170,25),18,cream);
             count=Label("0",score,new Vector2(.5f,.5f),new Vector2(0,-13),new Vector2(170,64),56,Color.white);
             Button("VIEW",safe,new Vector2(1,1),new Vector2(-132,-40),new Vector2(190,48),()=>orbit.NextPreset(),new Color(.43f,.23f,.37f),20);
-            zoomText=Label("밀어서 시점 돌리기 · 두 손가락으로 확대",safe,new Vector2(.5f,1),new Vector2(0,-190),new Vector2(760,30),18,cream);
+            zoomText=CameraGuide(new Vector2(.5f,1),new Vector2(0,-190));
             }
             var panel=Rect("Touch controls",safe,Vector2.zero,new Vector2(1,0),new Vector2(20,20),new Vector2(-20,420));
             var surface=panel.gameObject.AddComponent<SoftPanel>();surface.radius=36;surface.color=new Color(.98f,.89f,.88f);
@@ -76,6 +76,16 @@ namespace PickDoll
             if(restock&&restock.WaitingForDelivery)status.text="배출 마무리 중…";
             if(cycle.receiver.Store!=null&&cycle.receiver.Store.Error!=null)status.text="저장 오류 · 앱 데이터를 삭제하지 마세요";
             zoomText.text=orbit.Zoom>1.01f?$"{orbit.Zoom:0.0}배 확대 · 시점 버튼으로 초기화":"밀어서 시점 돌리기 · 두 손가락으로 확대";
+        }
+        private Text CameraGuide(Vector2 anchor,Vector2 position)
+        {
+            var backing=Rect("Camera guide backing",safe,anchor,anchor,Vector2.zero,Vector2.zero);
+            backing.sizeDelta=new Vector2(420,34);
+            backing.anchoredPosition=position;
+            var image=backing.gameObject.AddComponent<Image>();
+            image.color=new Color(.12f,.07f,.16f,.92f);
+            image.raycastTarget=false;
+            return Label("",backing,new Vector2(.5f,.5f),Vector2.zero,new Vector2(400,30),18,cream);
         }
         private void ApplySafeArea(){previousSafe=Screen.safeArea;previousSize=new Vector2(Screen.width,Screen.height);safe.anchorMin=new Vector2(previousSafe.xMin/Screen.width,previousSafe.yMin/Screen.height);safe.anchorMax=new Vector2(previousSafe.xMax/Screen.width,previousSafe.yMax/Screen.height);}
         private RectTransform Rect(string name,Transform parent,Vector2 min,Vector2 max,Vector2 low,Vector2 high){var r=new GameObject(name,typeof(RectTransform)).GetComponent<RectTransform>();r.SetParent(parent,false);r.anchorMin=min;r.anchorMax=max;r.offsetMin=low;r.offsetMax=high;return r;}
