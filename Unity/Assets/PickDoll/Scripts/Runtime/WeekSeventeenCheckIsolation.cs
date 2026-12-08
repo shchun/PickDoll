@@ -13,15 +13,22 @@ namespace PickDoll
     {
         static readonly string[] args = Environment.GetCommandLineArgs();
         public const string Argument = "--pickdoll-week17-check";
-#if PICKDOLL_WEEK21_MANUAL_PLAYER && UNITY_STANDALONE_WIN && !UNITY_EDITOR
+#if (PICKDOLL_WEEK21_MANUAL_PLAYER || PICKDOLL_WEEK21_INPUT_PLAYER) && UNITY_STANDALONE_WIN && !UNITY_EDITOR
         const string ManualPlayWeek = "21";
 #else
         const string ManualPlayWeek = "20";
 #endif
         public const string ManualPlayArgument = "--pickdoll-week" + ManualPlayWeek + "-manual-play";
+#if PICKDOLL_WEEK21_INPUT_PLAYER && DEVELOPMENT_BUILD && UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        const string ManualPlayRootPrefix = "PickDoll-Week21-Input-";
+        const string ManualPlayLogPrefix = "PICKDOLL_WEEK21_INPUT_CHECK";
+        internal static bool WindowsInputReady => manualPlayReady;
+        internal static Vector2Int WindowsInputSize { get; private set; }
+#else
         const string ManualPlayRootPrefix = "PickDoll-Week" + ManualPlayWeek + "-";
         const string ManualPlayLogPrefix = "PICKDOLL_WEEK" + ManualPlayWeek + "_MANUAL_PLAY";
-#if (PICKDOLL_WEEK20_MANUAL_PLAYER || PICKDOLL_WEEK21_MANUAL_PLAYER) && UNITY_STANDALONE_WIN && !UNITY_EDITOR
+#endif
+#if (PICKDOLL_WEEK20_MANUAL_PLAYER || PICKDOLL_WEEK21_MANUAL_PLAYER || (PICKDOLL_WEEK21_INPUT_PLAYER && DEVELOPMENT_BUILD)) && UNITY_STANDALONE_WIN && !UNITY_EDITOR
         const bool WindowsManualPlayRequested = true;
 #else
         const bool WindowsManualPlayRequested = false;
@@ -79,9 +86,14 @@ namespace PickDoll
         static void PrepareManualPlay()
         {
             // Keep every other PickDoll automation path out of this manual session.
+#if PICKDOLL_WEEK21_INPUT_PLAYER && DEVELOPMENT_BUILD && UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            WindowsInputSize = WeekTwentyOneInputReview.ParseSize(args);
+            if (!Debug.isDebugBuild || WindowsInputSize == Vector2Int.zero) return;
+#else
             if (!Debug.isDebugBuild || args.Count(a => a == ManualPlayArgument) != 1 ||
                 args.Any(a => a.StartsWith("--pickdoll-", StringComparison.Ordinal) && a != ManualPlayArgument))
                 return;
+#endif
             try
             {
                 rootBase = NormalizeDirectory(Path.GetTempPath());

@@ -15,6 +15,21 @@ namespace PickDoll.Editor
         public static void BuildManualWindows() =>
             WeekTwentyBuilder.BuildIsolatedManualWindows(ScenePath, "21", "PICKDOLL_WEEK21_MANUAL_PLAYER");
 
+        public static void BuildInputWindows()
+        {
+            string originalName = PlayerSettings.productName;
+            try
+            {
+                // Unity's native window preferences use the company and product name.
+                PlayerSettings.productName = "PickDoll Week21 Input Check";
+                WeekTwentyBuilder.BuildIsolatedManualWindows(ScenePath, "21", "PICKDOLL_WEEK21_INPUT_PLAYER", "Input");
+            }
+            finally
+            {
+                PlayerSettings.productName = originalName;
+            }
+        }
+
         [MenuItem("PickDoll/Week 21/Generate Scene")]
         public static void Generate()
         {

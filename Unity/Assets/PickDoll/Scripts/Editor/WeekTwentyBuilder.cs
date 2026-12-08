@@ -61,25 +61,25 @@ namespace PickDoll.Editor
         public static void BuildManualWindows() =>
             BuildIsolatedManualWindows(ScenePath, "20", "PICKDOLL_WEEK20_MANUAL_PLAYER");
 
-        internal static void BuildIsolatedManualWindows(string scenePath, string week, string playerDefine)
+        internal static void BuildIsolatedManualWindows(string scenePath, string week, string playerDefine, string kind = "Manual")
         {
             if (!Application.isBatchMode || EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
                 throw new BuildFailedException("Use Unity batch mode with -buildTarget Win64.");
             if (!AssetDatabase.LoadAssetAtPath<SceneAsset>(scenePath))
                 throw new BuildFailedException($"The committed Week{week} scene is missing.");
-            string output = Path.Combine(Path.GetTempPath(), $"PickDoll-Week{week}-ManualBuild-" + Guid.NewGuid().ToString("N"));
+            string output = Path.Combine(Path.GetTempPath(), $"PickDoll-Week{week}-{kind}Build-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(output);
             var result = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = new[] { scenePath },
-                locationPathName = Path.Combine(output, $"PickDoll-Week{week}.exe"),
+                locationPathName = Path.Combine(output, $"PickDoll-Week{week}{(kind == "Manual" ? "" : "-" + kind)}.exe"),
                 target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.Development,
                 extraScriptingDefines = new[] { playerDefine }
             });
             if (result.summary.result != BuildResult.Succeeded)
-                throw new BuildFailedException($"Week{week} manual Windows build failed: " + result.summary.result);
-            Debug.Log($"PICKDOLL_WEEK{week}_MANUAL_BUILD path=" + result.summary.outputPath);
+                throw new BuildFailedException($"Week{week} {kind} Windows build failed: " + result.summary.result);
+            Debug.Log($"PICKDOLL_WEEK{week}_{kind.ToUpperInvariant()}_BUILD path=" + result.summary.outputPath);
         }
 
         public static void Check()
