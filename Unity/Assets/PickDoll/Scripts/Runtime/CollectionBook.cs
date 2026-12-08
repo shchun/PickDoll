@@ -10,6 +10,8 @@ namespace PickDoll {
   public int SelectedIndex {get;private set;}
   private RectTransform modal,blocker;private Transform safe,stage,preview;private Camera previewCamera;private RenderTexture texture;
   private Text caption,comboText;private Text[] entries;private Font font;private Material silhouette;private float previousTimeScale=1;private bool machineWasEnabled;
+  private static readonly Color LabelColor=new Color(1,.93f,.88f);
+  private static readonly Color UndiscoveredColor=new Color32(176,176,176,255);
   private void Awake(){
    font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");safe=GameObject.Find("Safe Area").transform;
    var open=Panel("Collection button",safe,new Vector2(.5f,1),new Vector2(0,-129),new Vector2(165,44),new Color(.32f,.14f,.26f));Button(open,"COLLECTION",()=>SetOpen(!IsOpen),17);
@@ -29,7 +31,7 @@ namespace PickDoll {
   }
   private Text Button(RectTransform target,string value,UnityEngine.Events.UnityAction action,int size){var b=target.gameObject.AddComponent<Button>();b.targetGraphic=target.GetComponent<SoftPanel>();b.onClick.AddListener(action);return Label(target,value,size);}
   private RectTransform Panel(string name,Transform parent,Vector2 anchor,Vector2 position,Vector2 size,Color color){var r=new GameObject(name,typeof(RectTransform),typeof(SoftPanel)).GetComponent<RectTransform>();r.SetParent(parent,false);r.anchorMin=r.anchorMax=anchor;r.anchoredPosition=position;r.sizeDelta=size;r.GetComponent<SoftPanel>().color=color;r.GetComponent<SoftPanel>().radius=16;return r;}
-  private Text Label(Transform parent,string value,int size){var r=new GameObject("Label",typeof(RectTransform),typeof(Text)).GetComponent<RectTransform>();r.SetParent(parent,false);r.anchorMin=Vector2.zero;r.anchorMax=Vector2.one;r.offsetMin=new Vector2(8,0);r.offsetMax=new Vector2(-8,0);var t=r.GetComponent<Text>();t.font=font;t.fontSize=size;t.alignment=TextAnchor.MiddleCenter;t.color=new Color(1,.93f,.88f);t.text=value;t.raycastTarget=false;return t;}
+  private Text Label(Transform parent,string value,int size){var r=new GameObject("Label",typeof(RectTransform),typeof(Text)).GetComponent<RectTransform>();r.SetParent(parent,false);r.anchorMin=Vector2.zero;r.anchorMax=Vector2.one;r.offsetMin=new Vector2(8,0);r.offsetMax=new Vector2(-8,0);var t=r.GetComponent<Text>();t.font=font;t.fontSize=size;t.alignment=TextAnchor.MiddleCenter;t.color=LabelColor;t.text=value;t.raycastTarget=false;return t;}
   public void SetOpen(bool value){if(IsOpen==value)return;machine.ReleaseControls();FindAnyObjectByType<AnalogJoystick>().CancelTouch();FindAnyObjectByType<OrbitDragArea>().CancelTouches();if(value){machineWasEnabled=machine.enabled;machine.enabled=false;previousTimeScale=Time.timeScale;Time.timeScale=0;}else {Time.timeScale=previousTimeScale;machine.enabled=machineWasEnabled;}blocker.gameObject.SetActive(value);modal.gameObject.SetActive(value);previewCamera.gameObject.SetActive(value);if(value){blocker.SetAsLastSibling();modal.SetAsLastSibling();Select(SelectedIndex);}}
   public void Select(int index){
    SelectedIndex=Mathf.Clamp(index,0,models.Length-1);
@@ -52,7 +54,9 @@ namespace PickDoll {
   }
   private void CreatePreviewModel(Rigidbody body,bool showMaterials){
    preview=new GameObject("Preview model").transform;preview.SetParent(stage,false);
-   foreach(var source in body.GetComponentsInChildren<MeshRenderer>(true).Where(r=>r.enabled)) {var filter=source.GetComponent<MeshFilter>();if(!filter||!filter.sharedMesh)continue;var part=new GameObject(source.name,typeof(MeshFilter),typeof(MeshRenderer));part.layer=30;part.transform.SetParent(preview,false);part.transform.localPosition=body.transform.InverseTransformPoint(source.transform.position);part.transform.localRotation=Quaternion.Inverse(body.rotation)*source.transform.rotation;part.transform.localScale=source.transform.lossyScale;part.GetComponent<MeshFilter>().sharedMesh=filter.sharedMesh;part.GetComponent<Renderer>().sharedMaterials=showMaterials?source.sharedMaterials:Enumerable.Repeat(silhouette,source.sharedMaterials.Length).ToArray();}
+   // Read positions and rotations from the same displayed pose, even during physics interpolation.
+   var inverseRotation=Quaternion.Inverse(body.transform.rotation);
+   foreach(var source in body.GetComponentsInChildren<MeshRenderer>(true).Where(r=>r.enabled)) {var filter=source.GetComponent<MeshFilter>();if(!filter||!filter.sharedMesh)continue;var part=new GameObject(source.name,typeof(MeshFilter),typeof(MeshRenderer));part.layer=30;part.transform.SetParent(preview,false);part.transform.localPosition=body.transform.InverseTransformPoint(source.transform.position);part.transform.localRotation=inverseRotation*source.transform.rotation;part.transform.localScale=source.transform.lossyScale;part.GetComponent<MeshFilter>().sharedMesh=filter.sharedMesh;part.GetComponent<Renderer>().sharedMaterials=showMaterials?source.sharedMaterials:Enumerable.Repeat(silhouette,source.sharedMaterials.Length).ToArray();}
    preview.localRotation=Quaternion.Euler(0,-20,0);previewCamera.transform.localPosition=new Vector3(0,.08f,-1);previewCamera.transform.LookAt(stage.position+Vector3.up*.08f);
   }
 #if UNITY_EDITOR
@@ -73,7 +77,15 @@ namespace PickDoll {
   }
 #endif
   public void Rotate(float delta){if(preview)preview.Rotate(Vector3.up,-delta*.4f,Space.World);}
-  public void Refresh(){if(entries==null)return;for(int i=0;i<models.Length;i++){var id=models[i].GetComponent<PrizeIdentity>();int count=receiver.Store?.CountFor(id.SpeciesId)??0;entries[i].text=count>0?id.displayName+"     "+count:"Undiscovered";}}
+  public void Refresh(){
+   if(entries==null)return;
+   for(int i=0;i<models.Length;i++){
+    var id=models[i].GetComponent<PrizeIdentity>();
+    int count=receiver.Store?.CountFor(id.SpeciesId)??0;
+    entries[i].text=count>0?id.displayName+"     "+count:"Undiscovered";
+    entries[i].color=count>0?LabelColor:UndiscoveredColor;
+   }
+  }
   private void Update(){if(comboText){comboText.transform.parent.gameObject.SetActive(combo.Remaining>0);comboText.text=combo.Remaining>0?(combo.Chain.Count>1?combo.Chain.Count+" COMBO":"NEXT PLUSH")+"  "+combo.Remaining.ToString("0.0")+"s":"";}if(IsOpen)Refresh();}
   private void OnDestroy(){if(IsOpen)Time.timeScale=previousTimeScale;if(stage)Destroy(stage.gameObject);if(texture){texture.Release();Destroy(texture);}if(silhouette)Destroy(silhouette);}
  }

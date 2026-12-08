@@ -95,6 +95,7 @@ namespace PickDoll
         {
             Initialize();
             if (Phase == Stage.Ready && CanPress) {
+                if (WeekSeventeenCheckIsolation.PoseFixtureActive) GetComponent<WeekTwentyTwoPoseFixture>()?.RecordGrab();
                 float category = gripVariationEnabled ? Random.value : 1;
                 CurrentWeakGrip = gripVariationEnabled && (weakGripChance >= 1 || category < weakGripChance);
                 CurrentGripScale = EvaluateGrip(category, gripVariationEnabled ? Random.value : .5f);

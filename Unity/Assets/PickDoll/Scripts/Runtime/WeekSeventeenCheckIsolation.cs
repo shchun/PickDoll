@@ -22,11 +22,13 @@ namespace PickDoll
         const string ManualPlayRootPrefix = "PickDoll-Week" + ManualPlayWeek + "-";
         const string ManualPlayLogPrefix = "PICKDOLL_WEEK" + ManualPlayWeek + "_MANUAL_PLAY";
 #if (PICKDOLL_WEEK20_MANUAL_PLAYER || PICKDOLL_WEEK21_MANUAL_PLAYER) && UNITY_STANDALONE_WIN && !UNITY_EDITOR
-        public static bool ManualPlayRequested => true;
+        const bool WindowsManualPlayRequested = true;
 #else
-        public static bool ManualPlayRequested => false;
+        const bool WindowsManualPlayRequested = false;
 #endif
-        static bool manualPlayReady;
+        public static bool ManualPlayRequested => WindowsManualPlayRequested || WeekTwentyTwoPoseFixture.Requested;
+        static bool manualPlayReady, poseReady;
+        internal static bool PoseFixtureActive => WeekTwentyTwoPoseFixture.Requested && poseReady;
         static bool requested, probeRequested;
         static string root, rootBase, rootPathCategory = "os_temp", rootFailureType = "";
         static bool rootSelectionFailed;
@@ -35,14 +37,14 @@ namespace PickDoll
 #endif
         static WeekSeventeenCheckIsolation()
         {
-            if (ManualPlayRequested)
+            if (WindowsManualPlayRequested)
             {
                 requested = true;
                 PrepareManualPlay();
                 return;
             }
             WeekEighteenSavedGamesProbe.InitializeDirectIntentRequest();
-            requested = args.Contains(Argument) || WeekEighteenSavedGamesProbe.IsolationRequested;
+            requested = args.Contains(Argument) || WeekEighteenSavedGamesProbe.IsolationRequested || WeekTwentyTwoPoseFixture.Requested;
             probeRequested = WeekEighteenSavedGamesProbe.IsolationRequested;
             try { root = CreateRoot(); }
             catch (Exception e)
@@ -85,12 +87,33 @@ namespace PickDoll
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void InitializeBeforeSceneAwake()
         {
-            if (ManualPlayRequested)
+            if (WindowsManualPlayRequested)
             {
                 if (manualPlayReady) Debug.Log(ManualPlayLogPrefix + " root=" + root);
                 else
                 {
                     Debug.LogError(ManualPlayLogPrefix + " rejected");
+                    Application.Quit(1);
+                }
+                return;
+            }
+            if (WeekTwentyTwoPoseFixture.Requested)
+            {
+                try
+                {
+                    if (!WeekTwentyTwoPoseFixture.Valid || WeekEighteenSavedGamesProbe.IsolationRequested ||
+                        rootSelectionFailed || rootPathCategory != "app_cache" || !IsIsolatedPath(root) ||
+                        !IsPathWithinBase(root, rootBase) || Directory.Exists(root) || File.Exists(root))
+                        throw new InvalidOperationException("Invalid or conflicting pose fixture request.");
+                    Directory.CreateDirectory(root);
+                    if (IsReparsePointIfPresent(root)) throw new InvalidOperationException("Invalid pose fixture directory.");
+                    using (File.Open(Path.Combine(root, "week22-pose-session"), FileMode.CreateNew)) { }
+                    poseReady = true;
+                    Debug.Log("PICKDOLL_WEEK22_POSE_READY root=" + root);
+                }
+                catch (Exception e)
+                {
+                    Debug.LogError("PICKDOLL_WEEK22_POSE_REJECTED " + e.GetType().Name);
                     Application.Quit(1);
                 }
                 return;
@@ -174,8 +197,9 @@ namespace PickDoll
         public static bool RootSelectionFailed => rootSelectionFailed;
         public static string RootFailureType => rootFailureType;
         public static bool Requested => requested;
-        public static bool SuppressSceneStartup => ManualPlayRequested ? !manualPlayReady : WeekEighteenSavedGamesProbe.SuppressSceneStartup;
-        public static string RunId => requested && !string.IsNullOrEmpty(root) ? Path.GetFileName(root).Substring((ManualPlayRequested ? ManualPlayRootPrefix : "PickDoll-Week17-").Length) : "";
+        public static bool SuppressSceneStartup => WindowsManualPlayRequested ? !manualPlayReady :
+            WeekTwentyTwoPoseFixture.Requested ? !poseReady : WeekEighteenSavedGamesProbe.SuppressSceneStartup;
+        public static string RunId => requested && !string.IsNullOrEmpty(root) ? Path.GetFileName(root).Substring((WindowsManualPlayRequested ? ManualPlayRootPrefix : "PickDoll-Week17-").Length) : "";
         public static string Root => root;
         public static string DiagnosticsDirectory => System.IO.Path.Combine(root, "diagnostics");
         public static string PerformanceDirectory => System.IO.Path.Combine(root, "performance");

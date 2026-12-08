@@ -83,6 +83,11 @@ namespace PickDoll
                         intentLiveValue = live;
                         string payload = payloadType == IntentExtraValueType.String ? payloadBox.Call<string>("toString") : null;
                         intentExtraTypesValid = AreDirectIntentExtraTypesValid(markerType, payloadType, liveType);
+#if DEVELOPMENT_BUILD
+                        using (var pose = ReadBundleValue(extras, WeekTwentyTwoPoseFixture.IntentExtra, out bool hasPose, out var poseType))
+                            WeekTwentyTwoPoseFixture.InspectIntent(hasPose,
+                                poseType == IntentExtraValueType.String ? pose.Call<string>("toString") : null, intentInputObserved);
+#endif
                         candidateDecision = ResolveDirectIntentRequest(hasMarker, marker, hasPayload, payload,
                             hasLive, live, true, commandLineRequested, intentExtraTypesValid, out intentOperation, out intentSlot);
                     }
