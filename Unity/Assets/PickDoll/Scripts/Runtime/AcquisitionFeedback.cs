@@ -50,13 +50,13 @@ namespace PickDoll
             if (WeekSeventeenCheckIsolation.SuppressSceneStartup) return;
             isolatedPreferences=WeekSeventeenCheckIsolation.Requested;
             foreach(var arg in Environment.GetCommandLineArgs())if(arg.StartsWith("--pickdoll-week09-")||arg.StartsWith("--pickdoll-week10-")||arg.StartsWith("--pickdoll-week11-"))key+=".test."+Guid.NewGuid().ToString("N");
-            LoadPreferences();font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            LoadPreferences();font=KoreanUi.Typeface;
             var safe=GameObject.Find("Safe Area").transform;safeArea=(RectTransform)safe;gameView=FindAnyObjectByType<OrbitView>();arcade=GetComponent<ArcadeSound>();
             counter=GameObject.Find("Collection counter").GetComponent<RectTransform>();
             toast=Panel("Acquisition card",safe,celebration?new Vector2(.5f,.56f):new Vector2(.5f,1),celebration?Vector2.zero:new Vector2(0,-230),celebration?new Vector2(590,280):new Vector2(550,145),new Color(.99f,.92f,.84f));
             group=toast.gameObject.AddComponent<CanvasGroup>();group.blocksRaycasts=false;group.interactable=false;
             combo=GetComponent<ComboTracker>();
-            banner=Label(celebration?"YOU GOT IT!  +1":"GOT IT!  +1",toast,new Vector2(60,celebration?72:37),new Vector2(360,60),celebration?42:32,new Color(.58f,.12f,.32f));
+            banner=Label(celebration?"인형 획득!  +1":"인형 획득!  +1",toast,new Vector2(60,celebration?72:37),new Vector2(360,60),celebration?42:32,new Color(.58f,.12f,.32f));
             title=Label("",toast,new Vector2(60,celebration?-65:-24),new Vector2(360,42),25,new Color(.24f,.12f,.21f));
             face=Panel("Prize face",toast,new Vector2(.5f,.5f),new Vector2(-192,0),new Vector2(100,100),Color.clear);
             SettingsButton("Sound toggle",safe,new Vector2(105,-129),()=>SetSound(!SoundEnabled),out soundLabel);
@@ -79,19 +79,19 @@ namespace PickDoll
         public void LoadPreferences(){if(WeekSeventeenCheckIsolation.SuppressSceneStartup)return;SoundEnabled=isolatedPreferences?preferenceSound:PlayerPrefs.GetInt(key+".sound",1)!=0;HapticsEnabled=isolatedPreferences?preferenceHaptics:PlayerPrefs.GetInt(key+".haptics",1)!=0;RefreshLabels();}
         public void SetSound(bool enabled){if(!initialized||WeekSeventeenCheckIsolation.SuppressSceneStartup)return;SoundEnabled=enabled;if(isolatedPreferences)preferenceSound=enabled;else{PlayerPrefs.SetInt(key+".sound",enabled?1:0);PlayerPrefs.Save();}if(!enabled&&speaker)speaker.Stop();if(arcade)arcade.SetMuted(!enabled);RefreshLabels();}
         public void SetHaptics(bool enabled){if(!initialized||WeekSeventeenCheckIsolation.SuppressSceneStartup)return;HapticsEnabled=enabled;if(isolatedPreferences)preferenceHaptics=enabled;else{PlayerPrefs.SetInt(key+".haptics",enabled?1:0);PlayerPrefs.Save();}RefreshLabels();}
-        private void RefreshLabels(){if(soundLabel)soundLabel.text=SoundEnabled?"SOUND ON":"SOUND OFF";if(hapticsLabel)hapticsLabel.text=HapticsEnabled?"HAPTIC ON":"HAPTIC OFF";}
+        private void RefreshLabels(){if(soundLabel)soundLabel.text=SoundEnabled?"소리 켜짐":"소리 꺼짐";if(hapticsLabel)hapticsLabel.text=HapticsEnabled?"진동 켜짐":"진동 꺼짐";}
         public void Receive(PrizeIdentity prize){if(!initialized||WeekSeventeenCheckIsolation.SuppressSceneStartup||!prize||!prize.Delivered||!seen.Add(prize.Ticket))return;AcceptedCount++;names.Enqueue(prize.displayName);species.Enqueue(prize.SpeciesId);comboCounts.Enqueue(combo?combo.Register(prize):1);}
         private void Update(){
             if(!initialized||WeekSeventeenCheckIsolation.SuppressSceneStartup||paused)return;
             if(arcadeStyle){toast.anchoredPosition=new Vector2(0,(safeArea.rect.height+(gameView?gameView.controlsHeight:440))/2);toast.sizeDelta=new Vector2(Mathf.Min(740,safeArea.rect.width-40),350);}
             float duration=arcadeStyle?(restockCard?1.4f:Mathf.Max(1.1f,SoundEnabled?acquisitionSoundDuration:0)):celebration?1.85f:1.15f;
-            if(age>=duration&&names.Count>0){restockCard=false;CurrentName=names.Dequeue();title.text=CurrentName;int chain=comboCounts.Dequeue();banner.text=chain>1?$"{chain} COMBO! +1":celebration?"YOU GOT IT! +1":"GOT IT! +1";DrawFace(species.Dequeue());age=0;pulse=.65f;PresentedCount++;toast.gameObject.SetActive(true);if(arcadeStyle&&arcade){var clip=arcade.AcquisitionClip(chain);acquisitionSoundDuration=clip?clip.length+.05f:0;arcade.PlayAcquisition(chain);}else if(SoundEnabled)speaker.PlayOneShot(chime);if(HapticsEnabled)Vibrate();}
+            if(age>=duration&&names.Count>0){restockCard=false;CurrentName=names.Dequeue();var id=species.Dequeue();title.text=KoreanUi.PrizeName(id,CurrentName);int chain=comboCounts.Dequeue();banner.text=chain>1?$"{chain}연속 획득! +1":celebration?"인형 획득! +1":"인형 획득! +1";DrawFace(id);age=0;pulse=.65f;PresentedCount++;toast.gameObject.SetActive(true);if(arcadeStyle&&arcade){var clip=arcade.AcquisitionClip(chain);acquisitionSoundDuration=clip?clip.length+.05f:0;arcade.PlayAcquisition(chain);}else if(SoundEnabled)speaker.PlayOneShot(chime);if(HapticsEnabled)Vibrate();}
             age+=Time.unscaledDeltaTime;pulse=Mathf.Max(0,pulse-Time.unscaledDeltaTime);
             float scale=1+.16f*Mathf.Sin(Mathf.Clamp01(pulse/.65f)*Mathf.PI);counter.localScale=Vector3.one*scale;
             for(int i=0;i<lamps.Length;i++)lamps[i].SetColor("_EmissionColor",emissions[i]*(1+.55f*pulse/.65f));
             if(Visible){group.alpha=Mathf.Min(Mathf.Clamp01(age/.12f),Mathf.Clamp01((duration-age)/.18f));toast.localScale=Vector3.one*Mathf.Lerp(.84f,1,Mathf.Clamp01(age/.18f));if(celebration){face.localRotation=Quaternion.Euler(0,0,Mathf.Sin(age*12)*8*Mathf.Exp(-age*2));for(int i=0;i<sparks.Length;i++){float a=i*Mathf.PI*2/sparks.Length;float radius=Mathf.Lerp(70,320,Mathf.Clamp01(age/.7f));sparks[i].anchoredPosition=new Vector2(Mathf.Cos(a)*radius,Mathf.Sin(a)*radius*.7f);sparks[i].localScale=Vector3.one*Mathf.Clamp01((duration-age)/.5f);}}if(age>=duration)toast.gameObject.SetActive(false);}
         }
-        public void ShowRestock(){if(!initialized||WeekSeventeenCheckIsolation.SuppressSceneStartup)return;restockCard=true;RestockPresentations++;CurrentName="New plushies";banner.text="NEW PLUSHIES!";title.text="7 fresh toys — ready to play";DrawMascot();age=0;pulse=.65f;toast.gameObject.SetActive(true);if(arcade)arcade.PlayRefill();}
+        public void ShowRestock(){if(!initialized||WeekSeventeenCheckIsolation.SuppressSceneStartup)return;restockCard=true;RestockPresentations++;CurrentName="New plushies";banner.text="새 인형이 왔어요!";title.text="새 인형 7개가 준비됐어요";DrawMascot();age=0;pulse=.65f;toast.gameObject.SetActive(true);if(arcade)arcade.PlayRefill();}
         private void DrawFace(string id){
             if(celebration){DrawMascot();return;}
             foreach(Transform child in face)Destroy(child.gameObject);

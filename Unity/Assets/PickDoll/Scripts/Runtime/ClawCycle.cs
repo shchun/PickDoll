@@ -64,11 +64,11 @@ namespace PickDoll
         public Stage Phase { get; private set; }
         public bool Busy => Phase != Stage.Ready && Phase != Stage.Carry;
         public string Status => Phase switch {
-            Stage.Lowering => PassiveSuspension ? "LOWERING / MOVE TO ADJUST" : "LOWERING", Stage.Closing => "CLOSING",
-            Stage.Raising => "RAISING", Stage.Carry => "MOVE TO CARRY / OPEN TO RELEASE",
-            Stage.Preparing => "OPENING BEFORE LOWERING", Stage.Returning => "RETURNING TO CHUTE",
-            Stage.Settling => "SETTLING BEFORE RELEASE", Stage.Repositioning => "RETURNING TO PLAY",
-            Stage.Opening => automaticDelivery ? "RELEASING" : "OPENING", _ => needsOpenSpace ? "MOVE TO GIVE CLAW SPACE" : CanPress ? "AIM, THEN GRAB" : "MOVE OUT OF CHUTE AREA"
+            Stage.Lowering => PassiveSuspension ? "하강 중 · 조준 조절 가능" : "하강 중", Stage.Closing => "집는 중",
+            Stage.Raising => "올리는 중", Stage.Carry => "옮긴 뒤 집게를 열어 놓기",
+            Stage.Preparing => "집게를 여는 중", Stage.Returning => "배출구로 이동 중",
+            Stage.Settling => "흔들림이 멈추기를 기다리는 중", Stage.Repositioning => "시작 위치로 복귀 중",
+            Stage.Opening => automaticDelivery ? "인형을 놓는 중" : "여는 중", _ => needsOpenSpace ? "집게가 열릴 공간으로 이동하세요" : CanPress ? "조준한 뒤 집으세요" : "배출구 밖으로 이동하세요"
         };
         private Vector3[] prizePositions;
         private Quaternion[] prizeRotations, fingerRotations;

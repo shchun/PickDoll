@@ -22,11 +22,11 @@ namespace PickDoll
         public bool SavedGamesNeedsReview => Session != null && Session.IsAuthenticated && reviewRequiredOwners.Contains(Session.AccountKey);
         public bool CanAcknowledgeSavedGamesReview => !syncBlockedUntilRestart && !SavedGamesSyncPending &&
             SavedGamesNeedsReview && reviewAcknowledgementAvailableOwners.Contains(Session.AccountKey);
-        public string SavedGamesMessage { get; private set; } = "Guest collection stays on this device.";
+        public string SavedGamesMessage { get; private set; } = "게스트 도감은 이 기기에 저장돼요.";
         public string CollectionBackupWarning => receiver?.Store?.BackupWarning;
         public int GetGuestTotal() => receiver != null && receiver.Store != null ? receiver.Store.GuestTotal : 0;
         public int GetPendingAccountTotal() => receiver != null && receiver.Store != null ? receiver.Store.CountForOwner(pendingAccountKey) : 0;
-        public string GetPendingMergePreview() => receiver != null && receiver.Store != null && receiver.Store.TryPreviewGuestMerge(pendingAccountKey, out var total) ? total.ToString() : "conflict";
+        public string GetPendingMergePreview() => receiver != null && receiver.Store != null && receiver.Store.TryPreviewGuestMerge(pendingAccountKey, out var total) ? total.ToString() : "충돌";
         PrizeReceiver receiver;
         ISavedGamesBackend savedGames;
         string pendingAccountKey = "";
@@ -113,8 +113,8 @@ namespace PickDoll
                             probeInFlight = false;
                             WeekEighteenSavedGamesProbe.WriteReport(probeOperation, probeSlot, result);
                             SavedGamesMessage = result != null && result.Status == SavedGamesSyncStatus.Success
-                                ? "Synthetic probe completed. Server durability is unconfirmed."
-                                : "Synthetic probe failed. No user collection was touched.";
+                                ? "시험 동기화가 끝났어요. 서버 보존 여부는 확인되지 않았어요."
+                                : "시험 동기화에 실패했어요. 사용자 도감은 그대로예요.";
                         });
                     }
                 }
@@ -132,7 +132,7 @@ namespace PickDoll
                 syncBusy = false; syncQueued = false; syncGeneration++;
                 syncBlockedUntilRestart = true;
                 retryOnReconnect = false;
-                SavedGamesMessage = "Saved Games timed out. Local progress is safe. Restart before trying again.";
+                SavedGamesMessage = "동기화 시간이 초과됐어요. 이 기기의 기록은 안전해요. 앱을 다시 시작한 뒤 시도하세요.";
                 LocalDiagnostics.Write("saved_games", "stage=timeout");
             }
             if (syncQueued && !syncBusy && Time.realtimeSinceStartupAsDouble >= syncAt) StartSavedGamesSync();
@@ -156,8 +156,8 @@ namespace PickDoll
             if (error == lastStoreError) return;
             lastStoreError = error;
             if (!string.IsNullOrEmpty(error)) SavedGamesMessage = "Local collection save error: " + error;
-            else if (!string.IsNullOrEmpty(SavedGamesMessage) && SavedGamesMessage.StartsWith("Local collection save error:", StringComparison.Ordinal))
-                SavedGamesMessage = "Local collection save recovered. New guest/account progress is saved locally.";
+            else if (!string.IsNullOrEmpty(SavedGamesMessage) && SavedGamesMessage.StartsWith("기기 저장 오류:", StringComparison.Ordinal))
+                SavedGamesMessage = "기기 저장이 복구됐어요. 새 수집 기록은 이 기기에 저장돼요.";
         }
 
         void TickAccountSession() => Session?.Tick(!WeekEighteenSavedGamesProbe.Requested &&
@@ -174,7 +174,7 @@ namespace PickDoll
                 if (syncBusy) syncBlockedUntilRestart = true;
                 syncQueued = syncBusy = retryOnReconnect = false;
                 syncGeneration++;
-                SavedGamesMessage = "Guest play is active. Previously connected account records remain separate.";
+                SavedGamesMessage = "게스트로 플레이 중이에요. 기존 계정 기록은 따로 보존돼요.";
             }
             if (accountKey.Length == 0) { pendingAccountKey = ""; return; }
             if (store.ActiveOwner == accountKey || pendingAccountKey == accountKey) return;
@@ -184,12 +184,12 @@ namespace PickDoll
                 guestCountAtConnection = store.GuestTotal;
                 accountCountAtConnection = store.Total;
                 guestConnectedToAccount = connectedGuest;
-                FinishAccountSelection("Account collection restored. " + store.Total + " local receipts.");
+                FinishAccountSelection("계정 도감 복원 완료 · " + store.Total + "개가 이 기기에 저장돼 있어요.");
             }
             else if (store.GuestTotal > 0)
             {
                 pendingAccountKey = accountKey;
-                SavedGamesMessage = "Choose one option below.";
+                SavedGamesMessage = "아래에서 한 가지를 선택하세요.";
             }
             else
             {
@@ -198,7 +198,7 @@ namespace PickDoll
                     guestCountAtConnection = 0;
                     accountCountAtConnection = store.Total;
                     guestConnectedToAccount = false;
-                    FinishAccountSelection("Account collection opened. " + store.Total + " local receipts.");
+                    FinishAccountSelection("계정 도감 열림 · " + store.Total + "개가 이 기기에 저장돼 있어요.");
                 }
             }
         }
@@ -210,20 +210,20 @@ namespace PickDoll
             accountCountAtConnection = receiver.Store.CountForOwner(pendingAccountKey);
             if (!receiver.Store.ConfirmAccountChoice(pendingAccountKey, connectGuest, out int added))
             {
-                SavedGamesMessage = "Account choice could not be saved safely. Both local records are unchanged.";
+                SavedGamesMessage = "계정 선택을 저장하지 못했어요. 두 도감 기록은 그대로예요.";
                 return false;
             }
             guestConnectedToAccount = connectGuest;
             FinishAccountSelection(connectGuest
-                ? "Guest collection connected. " + added + " new receipts added; matching IDs counted once."
-                : "Account collection selected. Guest collection remains separate on this device.");
+                ? "게스트 도감 연결 완료 · " + added + "개를 추가했어요. 같은 기록은 한 번만 집계했어요."
+                : "계정 도감을 선택했어요. 게스트 도감은 이 기기에 따로 남아요.");
             return true;
         }
 
         void FinishAccountSelection(string localStatus)
         {
             pendingAccountKey = "";
-            SavedGamesMessage = localStatus + " Cloud sync pending.";
+            SavedGamesMessage = localStatus + " 클라우드 동기화 대기 중이에요.";
             bool reviewRequired = MarkCloudReviewRequired(Session.AccountKey);
             if (!reviewRequired) QueueSavedGamesSync(0);
         }
@@ -239,8 +239,8 @@ namespace PickDoll
             else reviewAcknowledgementAvailableOwners.Remove(owner);
             retryOnReconnect = false;
             SavedGamesMessage = canAcknowledge
-                ? "A saved conflict needs review. Your local collection and recovery copy are preserved. Review the conflict notice, then choose the review-and-retry action."
-                : "A saved conflict could not be safely archived. Your local collection is preserved; automatic retry is paused until support can review it.";
+                ? "동기화 충돌을 확인한 뒤 다시 시도하세요. 기기 도감과 복구본은 보존됐어요."
+                : "충돌을 보관하지 못해 자동 재시도를 멈췄어요. 기기 도감은 보존됐어요.";
             return true;
         }
 
@@ -263,18 +263,18 @@ namespace PickDoll
             if (!IsAccountCollectionActive || NeedsAccountChoice) return;
             if (manual && Application.internetReachability == NetworkReachability.NotReachable)
             {
-                SavedGamesMessage = "Still offline. Local progress is safe. Try again when online.";
+                SavedGamesMessage = "오프라인 상태예요. 온라인에 연결한 뒤 다시 시도하세요.";
                 return;
             }
             if (savedGames == null || !savedGames.SavedGamesAvailable || Session == null || !Session.IsAuthenticated)
-            { retryOnReconnect = true; SavedGamesMessage = "Saved Games unavailable. Local progress is safe; retry when connected."; return; }
+            { retryOnReconnect = true; SavedGamesMessage = "동기화를 사용할 수 없어요. 이 기기 기록은 안전해요."; return; }
             var owner = Session.AccountKey;
             if (MarkCloudReviewRequired(owner)) return;
             var snapshot = receiver.Store.ExportActiveCloudSnapshot();
-            if (string.IsNullOrEmpty(snapshot)) { retryOnReconnect = true; SavedGamesMessage = "Could not prepare the account save. Local progress is safe."; return; }
+            if (string.IsNullOrEmpty(snapshot)) { retryOnReconnect = true; SavedGamesMessage = "계정 저장을 준비하지 못했어요. 기기 기록은 안전해요."; return; }
             int generation = ++syncGeneration;
             syncDeadline = Time.realtimeSinceStartupAsDouble + SavedGamesRequestTimeout;
-            syncBusy = true; SavedGamesMessage = "Syncing account collection…";
+            syncBusy = true; SavedGamesMessage = "계정 도감 동기화 중…";
             savedGames.SynchronizeCollection(snapshot, () => IsActiveSync(generation, owner),
                 (original, unmerged) => IsActiveSync(generation, owner)
                     ? receiver.Store.PreserveCloudConflict(owner, original, unmerged) : "",
@@ -300,28 +300,29 @@ namespace PickDoll
                         if (result.RecoveryArchivePreserved && receiver.Store.CanAcknowledgeCloudConflictReview(owner))
                         {
                             reviewAcknowledgementAvailableOwners.Add(owner);
-                            SavedGamesMessage = "A cloud conflict was saved for review. Your local collection and recovery copy are preserved. Review it, then choose review and retry.";
+                            SavedGamesMessage = "클라우드 충돌을 기록했어요. 확인 후 다시 시도하세요. 기기 도감과 복구본은 보존됐어요.";
                         }
                         else
                         {
                             reviewAcknowledgementAvailableOwners.Remove(owner);
                             receiver.Store.BlockCloudOwnerForReview(owner);
-                            SavedGamesMessage = "A cloud conflict could not be safely saved for review. Your local collection is preserved; retry is paused until support can review it.";
+                            SavedGamesMessage = "클라우드 충돌을 보관하지 못해 재시도를 멈췄어요. 기기 도감은 보존됐어요.";
                         }
                     }
-                    else { retryOnReconnect = !manual; SavedGamesMessage = result?.Error ?? "Saved Games sync failed. Local progress is safe."; }
+                    else { retryOnReconnect = !manual; SavedGamesMessage = "동기화하지 못했어요. 기기 기록은 안전해요."; }
                     return;
                 }
                 if (!receiver.Store.MergeCloudSnapshot(result.SnapshotJson, out _))
                 {
-                    retryOnReconnect = !manual; SavedGamesMessage = "Cloud data could not be merged safely. Local progress is unchanged."; return;
+                    retryOnReconnect = !manual; SavedGamesMessage = "클라우드 기록을 합치지 못했어요. 기기 기록은 그대로예요."; return;
                 }
                 bool newerProgressPending = !CollectionStore.CloudSnapshotIncludes(result.SnapshotJson, receiver.Store.ExportActiveCloudSnapshot());
                 retryOnReconnect = !manual && newerProgressPending;
-                var guestSummary = guestConnectedToAccount ? "guest " + guestCountAtConnection + " connected" : "guest " + guestCountAtConnection + " kept separate";
-                SavedGamesMessage = result.LocalSyncStatus(newerProgressPending) + " " +
-                    guestSummary + "; account local " + accountCountAtConnection + "; SDK snapshot " + result.CloudReceiptCountBeforeSync + "; account total " + receiver.Store.Total + " unique receipts." +
-                    (result.ServerReadConfirmed ? " Service read confirmed." : " Read source is unconfirmed.");
+                string syncStatus = result.SaveRequestAccepted ? "클라우드가 저장 요청을 받았어요." : "클라우드 기록과 기기 기록을 비교했어요.";
+                string pendingStatus = newerProgressPending ? " 새 기기 기록이 동기화를 기다리고 있어요." : "";
+                string guestSummary = guestConnectedToAccount ? $"게스트 {guestCountAtConnection}개 연결" : $"게스트 {guestCountAtConnection}개 별도 보관";
+                string readStatus = result.ServerReadConfirmed ? " 서버 읽기 확인." : " 읽은 기록의 출처는 확인되지 않았어요.";
+                SavedGamesMessage = $"{syncStatus}{pendingStatus} {guestSummary} · 기존 계정 {accountCountAtConnection}개 · 클라우드 {result.CloudReceiptCountBeforeSync}개 · 고유 기록 {receiver.Store.Total}개.{readStatus}";
                 if (retryOnReconnect) QueueSavedGamesSync(0);
         }
 
@@ -340,7 +341,7 @@ namespace PickDoll
             reviewRequiredOwners.Remove(owner);
             reviewAcknowledgementAvailableOwners.Remove(owner);
             retryOnReconnect = true;
-            SavedGamesMessage = "Review recorded. The recovery copy remains saved; retrying after a fresh cloud read and validation.";
+            SavedGamesMessage = "확인 결과를 기록했어요. 복구본을 보존한 채 클라우드 기록을 다시 확인해요.";
             QueueSavedGamesSync(0);
             return true;
         }

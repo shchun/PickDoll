@@ -35,14 +35,14 @@ namespace PickDoll
             foreach (var name in new[] { "Sound toggle", "Haptics toggle" })
                 GameObject.Find(name)?.SetActive(false);
             var entry = Box("Audio settings", safe, new Vector2(0, 1), new Vector2(105, -129), new Vector2(170, 44));
-            Button(entry, "SETTINGS", () => SetOpen(!panel.gameObject.activeSelf));
+            Button(entry, "설정", () => SetOpen(!panel.gameObject.activeSelf));
             blocker = Box("Settings backdrop", safe, Vector2.zero, Vector2.zero, Vector2.zero);
             blocker.anchorMin = Vector2.zero; blocker.anchorMax = Vector2.one; blocker.offsetMin = blocker.offsetMax = Vector2.zero;
             blocker.GetComponent<SoftPanel>().color = new Color(0, 0, 0, .5f);
             Button(blocker, "", () => SetOpen(false));
             float offset = includeGameServices ? 32 : 0;
             panel = Box("Audio settings panel", safe, new Vector2(.5f, .5f), Vector2.zero, new Vector2(620, PanelHeight));
-            Label(panel, includeGameServices ? "SETTINGS" : "SOUND & VIBRATION", new Vector2(0, 140 + offset), new Vector2(550, 44), 28);
+            Label(panel, includeGameServices ? "설정" : "소리 및 진동", new Vector2(0, 140 + offset), new Vector2(550, 44), 28);
             musicValue = VolumeRow("Music", 62 + offset, MusicVolume, SetMusicVolume);
             effectsValue = VolumeRow("Effects", -10 + offset, EffectsVolume, SetEffectsVolume);
             var sound = Box("Master sound", panel, new Vector2(.5f, .5f), new Vector2(-140, -85 + offset), new Vector2(250, 48));
@@ -53,10 +53,10 @@ namespace PickDoll
             if (includeGameServices)
             {
                 var games = Box("Play Games settings", panel, new Vector2(.5f, .5f), new Vector2(0, -119), new Vector2(360, 46));
-                Button(games, "PLAY GAMES", () => { SetOpen(false); GetComponent<GameServicesPanel>()?.SetOpen(true); });
+                Button(games, "Play 게임즈", () => { SetOpen(false); GetComponent<GameServicesPanel>()?.SetOpen(true); });
             }
             var close = Box("Close settings", panel, new Vector2(.5f, .5f), new Vector2(0, includeGameServices ? -189 : -145), new Vector2(250, 48));
-            Button(close, "DONE", () => SetOpen(false));
+            Button(close, "완료", () => SetOpen(false));
             SetOpen(false); Refresh();
         }
         Text soundLabel, hapticLabel;
@@ -72,10 +72,10 @@ namespace PickDoll
         void Save() { if (isolatedPreferences) { memoryMusic = MusicVolume; memoryEffects = EffectsVolume; } else { PlayerPrefs.SetFloat(Key + "music", MusicVolume); PlayerPrefs.SetFloat(Key + "effects", EffectsVolume); PlayerPrefs.Save(); } Refresh(); }
         void Refresh()
         {
-            if (musicValue) musicValue.text = $"Music  {MusicVolume:P0}";
-            if (effectsValue) effectsValue.text = $"Effects  {EffectsVolume:P0}";
-            if (soundLabel) soundLabel.text = feedback.SoundEnabled ? "SOUND ON" : "SOUND OFF";
-            if (hapticLabel) hapticLabel.text = feedback.HapticsEnabled ? "VIBRATION ON" : "VIBRATION OFF";
+            if (musicValue) musicValue.text = $"배경음악  {MusicVolume:P0}";
+            if (effectsValue) effectsValue.text = $"효과음  {EffectsVolume:P0}";
+            if (soundLabel) soundLabel.text = feedback.SoundEnabled ? "소리 켜짐" : "소리 꺼짐";
+            if (hapticLabel) hapticLabel.text = feedback.HapticsEnabled ? "진동 켜짐" : "진동 꺼짐";
         }
         void Update()
         {
@@ -112,7 +112,7 @@ namespace PickDoll
         {
             var rect = new GameObject(value, typeof(RectTransform), typeof(Text)).GetComponent<RectTransform>();
             rect.SetParent(parent, false); rect.anchorMin = rect.anchorMax = new Vector2(.5f, .5f); rect.anchoredPosition = pos; rect.sizeDelta = size;
-            var text = rect.GetComponent<Text>(); text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); text.text = value;
+            var text = rect.GetComponent<Text>(); text.font = KoreanUi.Typeface; text.text = value;
             text.fontSize = fontSize; text.alignment = TextAnchor.MiddleCenter; text.color = new Color(1, .93f, .88f); text.raycastTarget = false; return text;
         }
         static Text Button(RectTransform rect, string value, UnityEngine.Events.UnityAction clicked)

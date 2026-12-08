@@ -102,7 +102,7 @@ namespace PickDoll.Editor
                 Color32 color = rows[i].color;
                 bool discovered = i < 7;
                 Require(discovered ? rows[i].text.EndsWith("     1", StringComparison.Ordinal) &&
-                    color.Equals((Color32)new Color(1, .93f, .88f)) : rows[i].text == "Undiscovered" &&
+                    color.Equals((Color32)new Color(1, .93f, .88f)) : rows[i].text == KoreanUi.Undiscovered &&
                     color.Equals(new Color32(176, 176, 176, 255)), "Incorrect catalog row " + Species[i]);
                 report.Add($"{Species[i]} text={rows[i].text} color=#{color.r:X2}{color.g:X2}{color.b:X2}");
             }

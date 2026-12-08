@@ -13,13 +13,13 @@ namespace PickDoll {
   private static readonly Color LabelColor=new Color(1,.93f,.88f);
   private static readonly Color UndiscoveredColor=new Color32(176,176,176,255);
   private void Awake(){
-   font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");safe=GameObject.Find("Safe Area").transform;
-   var open=Panel("Collection button",safe,new Vector2(.5f,1),new Vector2(0,-129),new Vector2(165,44),new Color(.32f,.14f,.26f));Button(open,"COLLECTION",()=>SetOpen(!IsOpen),17);
+   font=KoreanUi.Typeface;safe=GameObject.Find("Safe Area").transform;
+   var open=Panel("Collection button",safe,new Vector2(.5f,1),new Vector2(0,-129),new Vector2(165,44),new Color(.32f,.14f,.26f));Button(open,"도감",()=>SetOpen(!IsOpen),17);
    var meter=Panel("Combo meter",safe,new Vector2(.5f,0),new Vector2(0,510),new Vector2(290,42),new Color(.16f,.08f,.19f,.8f));meter.GetComponent<SoftPanel>().raycastTarget=false;comboText=Label(meter,"",20);
    blocker=Panel("Collection blocker",safe,new Vector2(.5f,.5f),Vector2.zero,Vector2.zero,new Color(.03f,.02f,.04f,.5f));blocker.anchorMin=Vector2.zero;blocker.anchorMax=Vector2.one;blocker.offsetMin=blocker.offsetMax=Vector2.zero;
    modal=Panel("Collection modal",safe,new Vector2(.5f,.5f),Vector2.zero,Vector2.zero,new Color(.12f,.07f,.16f,.98f));modal.anchorMin=new Vector2(.035f,.06f);modal.anchorMax=new Vector2(.965f,.94f);modal.offsetMin=modal.offsetMax=Vector2.zero;
-   var close=Panel("Close collection",modal,new Vector2(1,1),new Vector2(-74,-40),new Vector2(125,48),new Color(.63f,.23f,.41f));Button(close,"CLOSE",()=>SetOpen(false),20);
-   var heading=Panel("Book heading",modal,new Vector2(.5f,1),new Vector2(-65,-42),new Vector2(410,50),Color.clear);Label(heading,"MY PLUSH COLLECTION",25);
+   var close=Panel("Close collection",modal,new Vector2(1,1),new Vector2(-74,-40),new Vector2(125,48),new Color(.63f,.23f,.41f));Button(close,"닫기",()=>SetOpen(false),20);
+   var heading=Panel("Book heading",modal,new Vector2(.5f,1),new Vector2(-65,-42),new Vector2(410,50),Color.clear);Label(heading,"내 인형 도감",25);
    var view=Panel("Model preview",modal,new Vector2(.5f,.5f),Vector2.zero,Vector2.zero,Color.clear);view.anchorMin=new Vector2(.08f,.49f);view.anchorMax=new Vector2(.92f,.89f);view.offsetMin=view.offsetMax=Vector2.zero;
    view.GetComponent<SoftPanel>().raycastTarget=false;var imageRect=new GameObject("Preview image",typeof(RectTransform),typeof(RawImage)).GetComponent<RectTransform>();imageRect.SetParent(view,false);imageRect.anchorMin=Vector2.zero;imageRect.anchorMax=Vector2.one;imageRect.offsetMin=imageRect.offsetMax=Vector2.zero;var image=imageRect.GetComponent<RawImage>();image.color=Color.white;var fit=imageRect.gameObject.AddComponent<AspectRatioFitter>();fit.aspectMode=AspectRatioFitter.AspectMode.FitInParent;fit.aspectRatio=1;var drag=imageRect.gameObject.AddComponent<BookModelDrag>();drag.book=this;
    CreatePreviewRig();image.texture=texture;
@@ -31,7 +31,7 @@ namespace PickDoll {
   }
   private Text Button(RectTransform target,string value,UnityEngine.Events.UnityAction action,int size){var b=target.gameObject.AddComponent<Button>();b.targetGraphic=target.GetComponent<SoftPanel>();b.onClick.AddListener(action);return Label(target,value,size);}
   private RectTransform Panel(string name,Transform parent,Vector2 anchor,Vector2 position,Vector2 size,Color color){var r=new GameObject(name,typeof(RectTransform),typeof(SoftPanel)).GetComponent<RectTransform>();r.SetParent(parent,false);r.anchorMin=r.anchorMax=anchor;r.anchoredPosition=position;r.sizeDelta=size;r.GetComponent<SoftPanel>().color=color;r.GetComponent<SoftPanel>().radius=16;return r;}
-  private Text Label(Transform parent,string value,int size){var r=new GameObject("Label",typeof(RectTransform),typeof(Text)).GetComponent<RectTransform>();r.SetParent(parent,false);r.anchorMin=Vector2.zero;r.anchorMax=Vector2.one;r.offsetMin=new Vector2(8,0);r.offsetMax=new Vector2(-8,0);var t=r.GetComponent<Text>();t.font=font;t.fontSize=size;t.alignment=TextAnchor.MiddleCenter;t.color=LabelColor;t.text=value;t.raycastTarget=false;return t;}
+  private Text Label(Transform parent,string value,int size){var r=new GameObject("Label",typeof(RectTransform),typeof(Text)).GetComponent<RectTransform>();r.SetParent(parent,false);r.anchorMin=Vector2.zero;r.anchorMax=Vector2.one;r.offsetMin=new Vector2(8,0);r.offsetMax=new Vector2(-8,0);var t=r.GetComponent<Text>();t.font=font;t.fontSize=size;t.alignment=TextAnchor.MiddleCenter;t.color=LabelColor;t.text=value;t.raycastTarget=false;t.resizeTextForBestFit=true;t.resizeTextMinSize=12;t.resizeTextMaxSize=size;return t;}
   public void SetOpen(bool value){if(IsOpen==value)return;machine.ReleaseControls();FindAnyObjectByType<AnalogJoystick>().CancelTouch();FindAnyObjectByType<OrbitDragArea>().CancelTouches();if(value){machineWasEnabled=machine.enabled;machine.enabled=false;previousTimeScale=Time.timeScale;Time.timeScale=0;}else {Time.timeScale=previousTimeScale;machine.enabled=machineWasEnabled;}blocker.gameObject.SetActive(value);modal.gameObject.SetActive(value);previewCamera.gameObject.SetActive(value);if(value){blocker.SetAsLastSibling();modal.SetAsLastSibling();Select(SelectedIndex);}}
   public void Select(int index){
    SelectedIndex=Mathf.Clamp(index,0,models.Length-1);
@@ -39,7 +39,7 @@ namespace PickDoll {
    var body=models[SelectedIndex];var identity=body.GetComponent<PrizeIdentity>();
    bool unlocked=receiver.Store!=null&&receiver.Store.CountFor(identity.SpeciesId)>0;
    CreatePreviewModel(body,unlocked);
-   caption.text=unlocked?identity.displayName+"  /  "+receiver.Store.CountFor(identity.SpeciesId):"You haven’t found this plush yet.";
+   caption.text=unlocked?KoreanUi.PrizeName(identity.SpeciesId,identity.displayName)+"  /  "+receiver.Store.CountFor(identity.SpeciesId):"아직 이 인형을 뽑지 못했어요.";
    Refresh();
   }
   private void CreatePreviewRig(){
@@ -82,11 +82,11 @@ namespace PickDoll {
    for(int i=0;i<models.Length;i++){
     var id=models[i].GetComponent<PrizeIdentity>();
     int count=receiver.Store?.CountFor(id.SpeciesId)??0;
-    entries[i].text=count>0?id.displayName+"     "+count:"Undiscovered";
+    entries[i].text=count>0?KoreanUi.PrizeName(id.SpeciesId,id.displayName)+"     "+count:KoreanUi.Undiscovered;
     entries[i].color=count>0?LabelColor:UndiscoveredColor;
    }
   }
-  private void Update(){if(comboText){comboText.transform.parent.gameObject.SetActive(combo.Remaining>0);comboText.text=combo.Remaining>0?(combo.Chain.Count>1?combo.Chain.Count+" COMBO":"NEXT PLUSH")+"  "+combo.Remaining.ToString("0.0")+"s":"";}if(IsOpen)Refresh();}
+  private void Update(){if(comboText){comboText.transform.parent.gameObject.SetActive(combo.Remaining>0);comboText.text=combo.Remaining>0?(combo.Chain.Count>1?combo.Chain.Count+" 연속 획득":"다음 인형")+"  "+combo.Remaining.ToString("0.0")+"초":"";}if(IsOpen)Refresh();}
   private void OnDestroy(){if(IsOpen)Time.timeScale=previousTimeScale;if(stage)Destroy(stage.gameObject);if(texture){texture.Release();Destroy(texture);}if(silhouette)Destroy(silhouette);}
  }
  public sealed class BookModelDrag : MonoBehaviour,IDragHandler {public CollectionBook book;public void OnDrag(PointerEventData e)=>book.Rotate(e.delta.x);}
