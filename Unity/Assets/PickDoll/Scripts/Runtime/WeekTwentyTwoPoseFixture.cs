@@ -10,6 +10,7 @@ namespace PickDoll
     public sealed class WeekTwentyTwoPoseFixture : MonoBehaviour
     {
         public const string IntentExtra = "pickdoll.week22.pose";
+        public const string SupportedTurtleCase = "turtle-side-supported";
         public enum Request { None, Reject, Selected }
         static Request request;
         static string caseName, species;
@@ -33,6 +34,7 @@ namespace PickDoll
                 case "turtle-corner": speciesId = "pistachio_turtle"; break;
                 case "mushroom-side": speciesId = "cherry_mushroom"; sideways = true; break;
                 case "turtle-side": speciesId = "pistachio_turtle"; sideways = true; break;
+                case SupportedTurtleCase: speciesId = "pistachio_turtle"; sideways = true; break;
                 default: return Request.Reject;
             }
             return Request.Selected;
@@ -54,6 +56,19 @@ namespace PickDoll
                 position = new Vector3(sideways ? .160f : .320f, y, sideways ? .080f : .320f),
                 rotation = rotation
             };
+        }
+
+        public static (PrizeStock.Pose turtle, PrizeStock.Pose cushion) SupportedTurtlePoses(Rigidbody turtle, Rigidbody cushion)
+        {
+            var turtlePose = StartingPose(turtle, true);
+            turtlePose.position.x = .270f;
+            turtlePose.position.z = .230f;
+            var cushionPose = StartingPose(cushion, false);
+            var turtleBounds = PrizeStock.BoundsAt(turtle, turtlePose.position, turtlePose.rotation);
+            var cushionBounds = PrizeStock.BoundsAt(cushion, Vector3.zero, cushionPose.rotation);
+            cushionPose.position.x = turtleBounds.min.x - cushionBounds.max.x;
+            cushionPose.position.z = turtlePose.position.z;
+            return (turtlePose, cushionPose);
         }
 
         internal static bool TryRestock(PrizeStock stock)
@@ -90,24 +105,41 @@ namespace PickDoll
             body = catalog.Single(candidate => candidate.GetComponent<PrizeIdentity>().SpeciesId == species);
             identity = body.GetComponent<PrizeIdentity>();
             var pose = StartingPose(body, side);
+            Rigidbody support = null;
+            PrizeStock.Pose supportPose = default;
+            if (caseName == SupportedTurtleCase)
+            {
+                support = catalog.Single(candidate => candidate.GetComponent<PrizeIdentity>().SpeciesId == "cream_cushion");
+                (pose, supportPose) = SupportedTurtlePoses(body, support);
+            }
             foreach (var candidate in catalog)
-                if (candidate != body) candidate.gameObject.SetActive(false);
-            body.gameObject.SetActive(true);
-            body.isKinematic = false;
-            body.position = pose.position;
-            body.rotation = pose.rotation;
-            body.linearVelocity = body.angularVelocity = Vector3.zero;
-            identity.Rearm();
-            cycle.receiver.prizes = cycle.prizes = new[] { body };
+                if (candidate != body && candidate != support) candidate.gameObject.SetActive(false);
+            Place(body, pose);
+            if (support) Place(support, supportPose);
+            cycle.receiver.prizes = cycle.prizes = support ? new[] { body, support } : new[] { body };
             cycle.gripVariationEnabled = false;
             Physics.SyncTransforms();
             body.WakeUp();
+            if (support) support.WakeUp();
             round++;
             attempt = stableTicks = 0;
             settled = false;
             contactSamples.Clear();
             lastPhase = cycle.Phase;
-            Write("placed", "neighbors=0 nominal_grip=1 " + Snapshot());
+            string supportInfo = support ? FormattableString.Invariant(
+                $"neighbors=1 support=cream_cushion support_pos={support.position.ToString("F4")} support_quat={support.rotation.ToString("F5")}") :
+                "neighbors=0";
+            Write("placed", supportInfo + " nominal_grip=1 " + Snapshot());
+        }
+
+        static void Place(Rigidbody target, PrizeStock.Pose pose)
+        {
+            target.gameObject.SetActive(true);
+            target.isKinematic = false;
+            target.position = pose.position;
+            target.rotation = pose.rotation;
+            target.linearVelocity = target.angularVelocity = Vector3.zero;
+            target.GetComponent<PrizeIdentity>().Rearm();
         }
 
         internal void RecordGrab()

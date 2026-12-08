@@ -21,7 +21,10 @@ namespace PickDoll.Editor
             "mandarin_octopus", "blueberry_whale", "cherry_mushroom", "mocha_hedgehog", "pistachio_turtle"
         };
 
-        public static void Run()
+        public static void Run() => Begin(false);
+        public static void RunSettling() => Begin(true);
+
+        static void Begin(bool settling)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode ||
                 Environment.GetCommandLineArgs().Any(arg => arg.StartsWith("--pickdoll-", StringComparison.Ordinal)) ||
@@ -31,8 +34,11 @@ namespace PickDoll.Editor
             Directory.CreateDirectory(root);
             var scene = EditorSceneManager.OpenScene(WeekTwentyOneBuilder.ScenePath);
             var cycle = UnityEngine.Object.FindAnyObjectByType<ClawCycle>();
-            CheckStockAndSave(cycle, root);
-            BearStatic(cycle.GetComponent<CollectionBook>(), root);
+            if (!settling)
+            {
+                CheckStockAndSave(cycle, root);
+                BearStatic(cycle.GetComponent<CollectionBook>(), root);
+            }
             cycle.receiver.persistentProgress = false;
             cycle.stock = null;
             cycle.gripVariationEnabled = false;
@@ -48,6 +54,7 @@ namespace PickDoll.Editor
             if (!EditorSceneManager.SaveScene(scene, Fixture))
                 throw new InvalidOperationException("Could not save the local fixture.");
             SessionState.SetString(SessionKey, root);
+            SessionState.SetBool(SessionKey + ".settling", settling);
             SessionState.SetBool(SessionKey + ".reloadEnabled", EditorSettings.enterPlayModeOptionsEnabled);
             SessionState.SetInt(SessionKey + ".reloadFlags", (int)EditorSettings.enterPlayModeOptions);
             EditorSettings.enterPlayModeOptions = EnterPlayModeOptions.DisableDomainReload;
@@ -100,6 +107,13 @@ namespace PickDoll.Editor
             try
             {
                 Physics.simulationMode = SimulationMode.Script;
+                if (SessionState.GetBool(SessionKey + ".settling", false))
+                {
+                    WeekTwentyTwoSettlingReview.Run(Load(), root);
+                    result = 0;
+                    Debug.Log("PICKDOLL_WEEK22_SETTLING_COMPLETE " + root);
+                    return;
+                }
                 string csv = Path.Combine(root, "trials.csv");
                 File.WriteAllText(csv, "species,pose,x,y,z,start_roll,aim_x,aim_z,lowering_roll,grip,descent,peak_rise,carried,opened,chute,receipt,ticket\n");
                 File.WriteAllText(Path.Combine(root, "contacts.csv"), "species,pose,phase,kind,claw_part,other,x,y,z\n");
