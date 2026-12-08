@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using Unity.Collections;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -15,6 +16,10 @@ namespace PickDoll.Editor
         const string SessionKey = "PickDoll.Week22PlayReview";
         const string Fixture = "Assets/__PickDollWeek22PlayReview.unity";
         const float Dt = .01f;
+        static readonly string[] Species = {
+            "bear", "rabbit", "penguin", "hoodie_otter", "carrot_bunny", "cream_cushion", "patch_cat",
+            "mandarin_octopus", "blueberry_whale", "cherry_mushroom", "mocha_hedgehog", "pistachio_turtle"
+        };
 
         public static void Run()
         {
@@ -26,6 +31,7 @@ namespace PickDoll.Editor
             Directory.CreateDirectory(root);
             var scene = EditorSceneManager.OpenScene(WeekTwentyOneBuilder.ScenePath);
             var cycle = UnityEngine.Object.FindAnyObjectByType<ClawCycle>();
+            CheckStockAndSave(cycle, root);
             BearStatic(cycle.GetComponent<CollectionBook>(), root);
             cycle.receiver.persistentProgress = false;
             cycle.stock = null;
@@ -95,8 +101,9 @@ namespace PickDoll.Editor
             {
                 Physics.simulationMode = SimulationMode.Script;
                 string csv = Path.Combine(root, "trials.csv");
-                File.WriteAllText(csv, "species,pose,x,y,z,start_roll,aim_x,lowering_roll,grip,descent,peak_rise,carried,opened,chute,receipt\n");
-                foreach (string id in new[] { "mandarin_octopus", "blueberry_whale", "cherry_mushroom", "mocha_hedgehog", "pistachio_turtle" })
+                File.WriteAllText(csv, "species,pose,x,y,z,start_roll,aim_x,aim_z,lowering_roll,grip,descent,peak_rise,carried,opened,chute,receipt,ticket\n");
+                File.WriteAllText(Path.Combine(root, "contacts.csv"), "species,pose,phase,kind,claw_part,other,x,y,z\n");
+                foreach (string id in Species.Skip(7))
                 {
                     Trial(csv, id, "upright", .16f, .08f, 0);
                     Trial(csv, id, "side", .16f, .08f, 90);
@@ -104,6 +111,9 @@ namespace PickDoll.Editor
                 }
                 if (!Trial(csv, "pistachio_turtle", "side_aim_shell", .16f, .08f, 90, -.050f))
                     throw new InvalidOperationException("The shell-aligned turtle replay did not deliver exactly once.");
+                foreach (string id in Species.Skip(7))
+                    RequireDelivery(csv, id, "corner_aim_inside", .32f, .32f, 0, -.035f, -.035f);
+                RequireDelivery(csv, "cherry_mushroom", "side_aim_cap", .16f, .08f, 90, -.035f, 0);
                 Bear(root);
                 result = 0;
                 Debug.Log("PICKDOLL_WEEK22_PLAY_COMPLETE " + root);
@@ -122,7 +132,48 @@ namespace PickDoll.Editor
             return UnityEngine.Object.FindAnyObjectByType<ClawCycle>();
         }
 
-        static bool Trial(string output, string id, string pose, float x, float z, float roll, float aimOffset = 0)
+        static void CheckStockAndSave(ClawCycle cycle, string root)
+        {
+            string Id(Rigidbody body) => body.GetComponent<PrizeIdentity>().SpeciesId;
+            if (!cycle.GetComponent<CollectionBook>().models.Select(Id).SequenceEqual(Species) ||
+                !cycle.prizes.Select(Id).SequenceEqual(Species.Take(7)))
+                throw new InvalidOperationException("Catalog IDs or original stock slots changed.");
+            var eligible = new HashSet<string>();
+            for (int seed = 0; seed < 2048; seed++)
+            {
+                var round = cycle.stock.SelectRoundPrizes(seed);
+                if (round.Length != 7 || round.Distinct().Count() != 7 || cycle.stock.NaturalLayout(seed).Length != 7)
+                    throw new InvalidOperationException("Incorrect stock at seed " + seed);
+                eligible.UnionWith(round.Select(Id));
+            }
+            if (!eligible.SetEquals(Species)) throw new InvalidOperationException("Candidate pool changed.");
+            string dir = Directory.CreateDirectory(Path.Combine(root, "save-regression")).FullName;
+            string v1 = Path.Combine(dir, "collection-v1.json");
+            string v2 = Path.Combine(dir, "collection-v2.json");
+            string original = "{\"version\":1,\"receipts\":[" + string.Join(",", Species.Take(7)
+                .Select(id => "{\"ticket\":\"legacy-" + id + "\",\"species\":\"" + id + "\"}")) + "]}";
+            File.WriteAllText(v1, original);
+            var store = new CollectionStore(v2);
+            if (store.Total != 7 || !Species.Take(7).All(id => store.CountFor(id) == 1))
+                throw new InvalidOperationException("Legacy migration failed.");
+            foreach (var id in Species.Skip(7))
+                if (!store.Commit("new-" + id, id, out bool added) || !added)
+                    throw new InvalidOperationException("Could not register " + id);
+            store = new CollectionStore(v2);
+            if (store.Total != 12 || !Species.All(id => store.CountFor(id) == 1) || File.ReadAllText(v1) != original)
+                throw new InvalidOperationException("Reopened save did not preserve the twelve separate receipts.");
+            File.WriteAllText(Path.Combine(root, "stock-and-save.txt"),
+                "PASS: original seven IDs and slots; 2048 layouts of seven; 12 eligible; isolated v1 migration and v2 reload.\n");
+        }
+
+        static void RequireDelivery(string csv, string id, string pose, float x, float z, float roll, float dx, float dz)
+        {
+            if (!Trial(csv, id, pose, x, z, roll, dx, dz))
+                throw new InvalidOperationException($"The alternate aim {id}/{pose} did not deliver exactly once.");
+        }
+
+        static bool Trial(string output, string id, string pose, float x, float z, float roll,
+            float aimOffset = 0, float aimZOffset = 0)
         {
             var cycle = Load();
             var receiver = cycle.receiver;
@@ -135,8 +186,13 @@ namespace PickDoll.Editor
             receiver.prizes = cycle.prizes = new[] { body };
             body.isKinematic = false;
             var aim = cycle.machine.carriage.localPosition;
-            cycle.machine.carriage.localPosition = new Vector3(x + aimOffset, aim.y, z);
+            var target = new Vector2(x + aimOffset, z + aimZOffset);
+            if (Mathf.Abs(target.x) > cycle.machine.travelLimit || Mathf.Abs(target.y) > cycle.machine.travelLimit ||
+                receiver.OverHole(target))
+                throw new InvalidOperationException("A trial aim is outside normal playable movement.");
+            cycle.machine.carriage.localPosition = new Vector3(target.x, aim.y, target.y);
             cycle.ResetCycle();
+            CheckAimTravel(cycle.machine, target, aim.y);
             var rotation = Quaternion.Euler(0, 0, roll);
             float y = .637f - PrizeStock.BoundsAt(body, Vector3.zero, rotation).min.y;
             body.position = new Vector3(x, y, z);
@@ -147,8 +203,34 @@ namespace PickDoll.Editor
 
             // The specified pose is present at the instant Grab is invoked.
             int receipts = 0;
-            void Acquired(PrizeIdentity acquired) { if (acquired == identity) receipts++; }
+            string ticket = identity.Ticket;
+            void Acquired(PrizeIdentity acquired) { if (acquired == identity && acquired.Ticket == ticket) receipts++; }
             receiver.Acquired += Acquired;
+            var fingerBodies = cycle.fingers.Select(finger => finger.GetComponent<Rigidbody>()).ToHashSet();
+            var contacts = new Dictionary<(ClawCycle.Stage, string), string>();
+            void RecordContacts(PhysicsScene scene, NativeArray<ContactPairHeader>.ReadOnly headers)
+            {
+                if (cycle.Phase != ClawCycle.Stage.Lowering && cycle.Phase != ClawCycle.Stage.Closing &&
+                    cycle.Phase != ClawCycle.Stage.Raising && cycle.Phase != ClawCycle.Stage.Returning) return;
+                foreach (var header in headers)
+                for (int pairIndex = 0; pairIndex < header.pairCount; pairIndex++)
+                {
+                    var pair = header.GetContactPair(pairIndex);
+                    if (pair.contactCount == 0 || !pair.collider || !pair.otherCollider) continue;
+                    var first = pair.collider;
+                    var second = pair.otherCollider;
+                    if (!fingerBodies.Contains(first.attachedRigidbody)) (first, second) = (second, first);
+                    if (!fingerBodies.Contains(first.attachedRigidbody) || fingerBodies.Contains(second.attachedRigidbody))
+                        continue;
+                    string kind = second.attachedRigidbody == body ? "prize" : "structure";
+                    var key = (cycle.Phase, kind);
+                    if (contacts.ContainsKey(key)) continue;
+                    var p = pair.GetContactPoint(0).position;
+                    contacts.Add(key, FormattableString.Invariant(
+                        $"{id},{pose},{cycle.Phase},{kind},{first.name},{second.name},{p.x:F4},{p.y:F4},{p.z:F4}"));
+                }
+            }
+            Physics.ContactEvent += RecordContacts;
             cycle.Press();
             float peak = 0;
             bool carried = false, opened = false;
@@ -167,11 +249,26 @@ namespace PickDoll.Editor
                 opened |= cycle.Phase == ClawCycle.Stage.Opening;
                 if (cycle.Phase == ClawCycle.Stage.Ready && receipts > 0) break;
             }
+            Physics.ContactEvent -= RecordContacts;
+            File.AppendAllLines(Path.Combine(Path.GetDirectoryName(output), "contacts.csv"), contacts.Values);
             File.AppendAllText(output, FormattableString.Invariant(
-                $"{id},{pose},{x:F3},{y:F3},{z:F3},{startRoll:F2},{x + aimOffset:F3},{loweringRoll:F2},{cycle.CurrentGripScale:F2},{cycle.DescentStop},{peak:F4},{carried},{opened},{identity.EnteredChute},{receipts}\n"));
+                $"{id},{pose},{x:F3},{y:F3},{z:F3},{startRoll:F2},{target.x:F3},{target.y:F3},{loweringRoll:F2},{cycle.CurrentGripScale:F2},{cycle.DescentStop},{peak:F4},{carried},{opened},{identity.EnteredChute},{receipts},{ticket}\n"));
             receiver.Acquired -= Acquired;
             return peak > .045f && carried && opened && identity.EnteredChute && identity.Delivered && receipts == 1 &&
                 cycle.Phase == ClawCycle.Stage.Ready;
+        }
+
+        static void CheckAimTravel(MachineController machine, Vector2 target, float height)
+        {
+            var home = machine.homePosition;
+            machine.carriage.localPosition = new Vector3(home.x, height, home.y);
+            for (int step = 0; step < 400 && Vector2.Distance(machine.Aim, target) > .001f; step++)
+                machine.Move(Vector2.ClampMagnitude((target - machine.Aim) / .025f, 1), Dt, false);
+            if (Vector2.Distance(machine.Aim, target) > .001f)
+                throw new InvalidOperationException("Normal movement cannot reach aim " + target.ToString("F3"));
+            // Preserve the exact comparison target and initial suspended pose for the grip fixture.
+            machine.carriage.localPosition = new Vector3(target.x, height, target.y);
+            machine.ReleaseControls();
         }
 
         static void Bear(string root)
