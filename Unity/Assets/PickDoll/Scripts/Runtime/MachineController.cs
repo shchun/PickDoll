@@ -42,7 +42,10 @@ namespace PickDoll
             carriage.localPosition = new Vector3(homePosition.x, carriage.localPosition.y, homePosition.y);
             if (claw) claw.localRotation = Quaternion.identity;
             UpdateMarker();
-            var cycle = GetComponent<ClawCycle>(); if (cycle) cycle.ResetCycle();
+            var cycle = GetComponent<ClawCycle>();
+            if (!cycle) return;
+            cycle.ResetCycle();
+            if (reason == "manual" && cycle.stock) GetComponent<AcquisitionFeedback>()?.StartRoundLedSweep();
         }
         public void Move(Vector2 direction, float seconds, bool fine)
         {

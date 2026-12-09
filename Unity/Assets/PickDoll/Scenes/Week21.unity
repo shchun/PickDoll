@@ -17707,7 +17707,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: fffd02e227de8a548bc9d6e5dde684cd, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PickDoll.ArcadeSound
-  collect: {fileID: 8300000, guid: f7e6ff58b519ce640be12b7ca3bb7eb2, type: 3}
+  collect: {fileID: 8300000, guid: 1a0d076648984ec4845ae0220871874f, type: 3}
+  newRound: {fileID: 8300000, guid: aa4073bd135e47b39f04436bc02e35f2, type: 3}
   combo: {fileID: 8300000, guid: eca48ae6f8790414d9e94e9225d07270, type: 3}
   refill: {fileID: 8300000, guid: 0d226e5e791198f4c84bcb399147c63e, type: 3}
   ui: {fileID: 8300000, guid: d9c094dc9700c914cab675aefacfa637, type: 3}
