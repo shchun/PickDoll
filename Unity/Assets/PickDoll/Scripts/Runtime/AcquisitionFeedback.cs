@@ -44,7 +44,9 @@ namespace PickDoll
         private static readonly Color Pink = new Color(.91f, .25f, .53f);
         private bool ledTinted, sweepQueued;
         private float[] sweepPositions;
-        private const float SweepDuration = .72f;
+        private const float ReceiptLedDuration = 1.05f;
+        private const float SweepDuration = 1.12f;
+        private const float SweepWidth = .42f;
         private float sweepRemaining;
         private float age=3,pulse;
         private float acquisitionSoundDuration;
@@ -129,21 +131,25 @@ namespace PickDoll
             if (arcade) arcade.PlayNewRound();
         }
 
-        private bool ReceiptLedActive => arcadeStyle && !restockCard && pulse > 0;
-        private float ReceiptLedBlend => Mathf.SmoothStep(0, 1, (PulseDuration - pulse) / .08f) *
-            Mathf.SmoothStep(0, 1, pulse / PulseDuration);
-        private float SweepHead => Mathf.Lerp(-.28f, 1.28f, 1 - sweepRemaining / SweepDuration);
-        private float SweepBlend(float position) =>
-            Mathf.SmoothStep(0, 1, 1 - Mathf.Abs(SweepHead - position) / .28f);
+        private bool ReceiptLedActive => arcadeStyle && !restockCard && Visible && age < ReceiptLedDuration;
+        private float ReceiptLedBlend => Mathf.SmoothStep(0, 1, age / .08f) *
+            Mathf.SmoothStep(0, 1, (ReceiptLedDuration - age) / .36f);
+        private float SweepHead => Mathf.Lerp(-SweepWidth, 1 + SweepWidth, 1 - sweepRemaining / SweepDuration);
+        private static float SweepBlend(float head, float position, float width) =>
+            Mathf.SmoothStep(0, 1, 1 - Mathf.Abs(head - position) / width);
 
-        internal Color TintCabinetLed(Color idle)
+        internal Color TintCabinetLed(Color idle, out float accent)
         {
             if (ReceiptLedActive)
             {
-                float pink = Mathf.SmoothStep(0, 1, (PulseDuration - pulse - .13f) / .16f);
-                return Color.Lerp(idle, Color.Lerp(Teal, Pink, pink), ReceiptLedBlend);
+                float pink = Mathf.SmoothStep(0, 1, (age - .24f) / .24f);
+                accent = ReceiptLedBlend;
+                return Color.Lerp(idle, Color.Lerp(Teal, Pink, pink), accent);
             }
-            return sweepRemaining > 0 ? Color.Lerp(idle, Teal, SweepBlend(.5f)) : idle;
+            accent = sweepRemaining > 0 ? SweepBlend(SweepHead, .5f, SweepWidth * 2) *
+                Mathf.SmoothStep(0, 1, (SweepDuration - sweepRemaining) / .16f) *
+                Mathf.SmoothStep(0, 1, sweepRemaining / .16f) : 0;
+            return Color.Lerp(idle, Teal, accent);
         }
 
         private void RefreshLedPulse()
@@ -158,12 +164,12 @@ namespace PickDoll
                 if (!lamps[i]) continue;
                 Color accent = receipt && i % 2 != 0 ? Pink : Teal;
                 float blend = sweep
-                    ? Mathf.SmoothStep(0, 1, 1 - Mathf.Abs(sweepHead - sweepPositions[i]) / .28f)
+                    ? SweepBlend(sweepHead, sweepPositions[i], SweepWidth)
                     : receiptBlend;
                 float brightness = 1 + .55f * Mathf.Max(remaining, blend);
                 lamps[i].SetColor(EmissionColor, Color.Lerp(emissions[i], accent, blend) * brightness);
                 if (receipt || sweep || ledTinted)
-                    lamps[i].SetColor(BaseColor, Color.Lerp(baseColors[i], accent, .48f * blend));
+                    lamps[i].SetColor(BaseColor, Color.Lerp(baseColors[i], accent, .70f * blend));
             }
             ledTinted = receipt || sweep;
         }
