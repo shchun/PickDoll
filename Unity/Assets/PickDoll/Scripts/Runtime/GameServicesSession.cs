@@ -133,6 +133,9 @@ namespace PickDoll
         readonly Func<bool> online;
         readonly Delivery[] deliveries;
         int authGeneration;
+#if UNITY_ANDROID && DEVELOPMENT_BUILD && !UNITY_EDITOR
+        internal int AuthenticationGeneration => authGeneration;
+#endif
         double signInDeadline, pausedAt;
         bool authenticated, paused, disposed;
         string playerId = ""; // Session memory only; never logged or persisted.

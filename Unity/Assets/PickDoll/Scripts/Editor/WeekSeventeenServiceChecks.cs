@@ -1008,8 +1008,61 @@ namespace PickDoll.Checks
             Case("issued_achievement_configuration_and_delivery", IssuedAchievementConfiguration);
             Case("expanded_achievement_migration_and_scroll_layout", ExpandedAchievementBook);
             Case("sync_panel_actual_delivery_and_active_owner", AchievementSyncPanel);
+            Case("achievement_list_diagnostic_single_refresh_and_owner_isolation", AchievementListDiagnosticCheck);
             Debug.Log(Report);
             EditorApplication.Exit(failures == 0 ? 0 : 1);
+        }
+
+        static void AchievementListDiagnosticCheck()
+        {
+            const BindingFlags instance = BindingFlags.NonPublic | BindingFlags.Instance;
+            var type = typeof(GameServicesSession).Assembly.GetType("PickDoll.AchievementListDiagnostic");
+            var calls = new List<bool>();
+            var callbacks = new List<Action<int?, bool?, bool?[]>>();
+            var logs = new List<string>();
+            bool currentOwner = true;
+            double now = 0;
+            Action<bool, Action<int?, bool?, bool?[]>> load = (force, done) => { calls.Add(force); callbacks.Add(done); };
+            Action CreateTick()
+            {
+                var probe = Activator.CreateInstance(type, instance, null,
+                    new object[] { (Func<bool>)(() => currentOwner), (Func<double>)(() => now), load, (Action<string>)logs.Add }, null);
+                return () => type.GetMethod("Tick", instance).Invoke(probe, null);
+            }
+
+            var tick = CreateTick();
+            tick();
+            tick();
+            Require(calls.SequenceEqual(new[] { false }), "normal lookup ran more than once");
+            now = 1;
+            callbacks[0](0, true, new bool?[] { false, null, true });
+            callbacks[0](0, true, new bool?[] { false, null, true });
+            Require(calls.SequenceEqual(new[] { false, true }), "expected exactly one forced refresh");
+            callbacks[1](0, false, new bool?[] { true, true, true });
+            tick();
+            Require(logs.Count == 2 && logs[0].Contains("stale=True") && logs[0].Contains("species-3:missing") &&
+                logs[1].Contains("stale=False") && logs[1].Contains("species-3:unlocked"), "comparison did not retain distinct observations");
+
+            calls.Clear(); callbacks.Clear(); logs.Clear();
+            tick = CreateTick();
+            tick();
+            currentOwner = false;
+            callbacks[0](0, false, new bool?[] { true, true, true });
+            currentOwner = true;
+            tick();
+            Require(calls.SequenceEqual(new[] { false }) && logs.Count == 1 && logs[0].Contains("discarded=owner_changed"),
+                "previous owner result leaked or started a fresh query");
+
+            calls.Clear(); callbacks.Clear(); logs.Clear();
+            tick = CreateTick();
+            tick();
+            callbacks[0](7, null, null);
+            now += 15;
+            callbacks[1](0, false, new bool?[] { true, true, true });
+            tick();
+            Require(calls.SequenceEqual(new[] { false, true }) && logs.Count == 2 &&
+                logs[0].Contains("task_code=7") && logs[0].Contains("state=unknown") &&
+                logs[1].Contains("discarded=timeout"), "timeout or failure was treated as a valid observation");
         }
 
         static void AchievementSyncPanel()

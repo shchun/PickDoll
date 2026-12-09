@@ -33,3 +33,9 @@ CSV는 헤더 없이 UTF-8로 작성합니다. 새 업적은 앱이 로컬 영�
 신규 발급 ID 7개를 위 안정 키에 따라 `Unity/Assets/PickDoll/Resources/GameServicesConfiguration.asset`에 연결했습니다. 기존 세 ID와 App ID는 유지합니다. 빈 신규 필드와 중복 신규 ID는 전송 대상에서 제외됩니다. 미연결 항목도 로컬 배지로 표시되며, 기존 인증과 업적 전송은 계속됩니다. 계정 선택과 현재 인증 소유자 확인은 기존 전송 조건을 따릅니다.
 
 배지 원본 재생성은 `python Unity/tools/Create-AchievementIcons17.py --expanded`를 사용합니다. Editor 검증은 기존 프로젝트 캐시에서 `-batchmode -nographics -executeMethod PickDoll.Checks.WeekSeventeenServiceChecks.RunExpandedAchievementReview --pickdoll-week17-check`를 실행합니다. UI는 기기 언어가 영어일 때 업적 화면만 영어를 사용하고 나머지 언어는 한국어를 사용합니다.
+
+## 업적 목록 조회 진단
+
+Android Development 빌드의 일반 실행에 문자열 인수 `--es pickdoll.achievementListDiagnostic compare`를 앱 시작 Intent에 추가합니다. 승인된 시험 환경에서 새 프로세스로 시작하고 Unity 로그의 `PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC` 행을 확인합니다. 일반 로그인과 계정 도감 선택을 완료해야 하며, 대상의 일반 자동 전송이 끝난 뒤 프로세스당 최대 한 쌍을 실행합니다.
+
+대상은 누적 10개, 고유 3종, 고유 6종입니다. 같은 인증 세대에서 SDK `load(false)` 다음 `load(true)`를 한 번만 호출합니다. 로그는 공개 업적 키별 누락/잠김/해금 관측과 응답의 stale 여부, 수치 Task 코드 및 경과를 기록합니다. 조회 실패는 미확인으로, 소유자 변경이나 시간 초과는 폐기로 기록합니다. 진단은 SDK 목록 캐시를 갱신할 수 있습니다. 진단 코드에서 별도 업적 전송이나 저장 조작은 호출하지 않습니다. 기존 게임의 서비스 동작은 평소와 같습니다. Android Release 및 기존 Play code28에는 활성화 경로가 없습니다.
