@@ -1,0 +1,35 @@
+# PickDoll Play 게임즈 수집 업적
+
+게임 프로젝트 `363534134272` 및 패키지 `com.precipi.pickdoll`의 업적 10개 등록표입니다. 기존 10·20·50개 항목은 같은 서비스 ID에서 한국어 이름·설명·아이콘과 기존 진행을 유지하고 영어 번역만 추가합니다. 신규 PNG는 앱과 Console에서 공유합니다. 기존 세 PNG 링크는 기존 앱 아이콘과 같은 디자인의 512×512 원본입니다.
+
+| 안정 키 | 구성 필드 | 한국어 (ko-KR) 이름 / 설명 | 영어 (en-US) 이름 / 설명 | PNG | Play 게임즈 ID |
+| --- | --- | --- | --- | --- | --- |
+| `10` | `achievement10` | 첫 수집가 / 인형을 누적 10개 획득하세요. | First Collector / Collect 10 plushies in total. | [achievement-10.png](../media/week-17/achievements/achievement-10.png) | CgkIgNjKosoKEAIQAQ |
+| `20` | `achievement20` | 꾸준한 수집가 / 인형을 누적 20개 획득하세요. | Steady Collector / Collect 20 plushies in total. | [achievement-20.png](../media/week-17/achievements/achievement-20.png) | CgkIgNjKosoKEAIQAg |
+| `50` | `achievement50` | 인형 수집가 / 인형을 누적 50개 획득하세요. | Plush Collector / Collect 50 plushies in total. | [achievement-50.png](../media/week-17/achievements/achievement-50.png) | CgkIgNjKosoKEAIQAw |
+| `100` | `achievement100` | 인형 100개 수집 / 인형을 누적 100개 획득하세요. | Collect 100 plushies / Collect 100 plushies in total. | [achievement-100.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-100.png) | 등록 후 발급 |
+| `200` | `achievement200` | 인형 200개 수집 / 인형을 누적 200개 획득하세요. | Collect 200 plushies / Collect 200 plushies in total. | [achievement-200.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-200.png) | 등록 후 발급 |
+| `500` | `achievement500` | 인형 500개 수집 / 인형을 누적 500개 획득하세요. | Collect 500 plushies / Collect 500 plushies in total. | [achievement-500.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-500.png) | 등록 후 발급 |
+| `1000` | `achievement1000` | 인형 1000개 수집 / 인형을 누적 1000개 획득하세요. | Collect 1000 plushies / Collect 1000 plushies in total. | [achievement-1000.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-1000.png) | 등록 후 발급 |
+| `species-3` | `achievementSpecies3` | 서로 다른 인형 3종 / 서로 다른 인형을 3종 획득하세요. | Collect 3 different plushies / Collect 3 different plush species. | [achievement-species-3.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-species-3.png) | 등록 후 발급 |
+| `species-6` | `achievementSpecies6` | 서로 다른 인형 6종 / 서로 다른 인형을 6종 획득하세요. | Collect 6 different plushies / Collect 6 different plush species. | [achievement-species-6.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-species-6.png) | 등록 후 발급 |
+| `species-12` | `achievementSpecies12` | 서로 다른 인형 12종 / 서로 다른 인형을 12종 획득하세요. | Collect 12 different plushies / Collect 12 different plush species. | [achievement-species-12.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-species-12.png) | 등록 후 발급 |
+
+## 신규 7개 일괄 등록
+
+Google [업적 일괄 가져오기 형식](https://developer.android.com/games/pgs/integrate-achievements)을 사용합니다. 아래 매핑은 PGS 게임의 기본 언어가 한국어인 경우이며, 가져오기 전 게임 세부정보에 영어(미국)를 추가합니다. 기본 언어가 영어라면 메타데이터의 이름과 설명에 영어를 쓰고 그 이름을 두 매핑의 공통 키로 사용합니다. 한국어 번역을 가져올 때는 게임에 구성된 한국어 로캘 코드를 확인합니다. [PGS 도움말의 지원 언어 표](https://support.google.com/googleplay/android-developer/table/4419860)는 한국어를 `ko`로 표기합니다. 표의 `ko-KR`은 한국어 콘텐츠 구분입니다.
+
+| 파일 | 신규 7개 행의 필드 순서와 값 |
+| --- | --- |
+| `AchievementsMetadata.csv` | 한국어 이름, 한국어 설명, `False`, 빈 단계 수, `Revealed`, `5`, 목록 순서 `4`부터 `10` |
+| `AchievementsLocalizations.csv` | 메타데이터의 한국어 이름, 영어 이름, 영어 설명, `en-US` |
+| `AchievementsIconsMappings.csv` | 메타데이터의 한국어 이름, 링크된 PNG의 파일명 |
+| 이미지 7개 | 신규 PNG 7개를 CSV와 같은 ZIP 루트에 포함 |
+
+CSV는 헤더 없이 UTF-8로 작성합니다. 새 업적은 앱이 로컬 영수증으로 달성을 계산한 시점에 완료를 보고하는 표준 업적입니다. 신규 점수는 항목당 5점으로 제안합니다. 기존 항목은 일괄 생성 ZIP에 포함하지 않고 각 항목의 영어 탭을 편집합니다.
+
+## 발급 ID 연결
+
+신규 업적의 발급 ID를 안정 키별로 확인한 뒤 `Unity/Assets/PickDoll/Resources/GameServicesConfiguration.asset`의 위 구성 필드에 입력합니다. 기존 세 ID와 App ID는 유지합니다. 빈 신규 필드와 중복 신규 ID는 전송 대상에서 제외됩니다. 미연결 항목도 로컬 배지로 표시되며, 기존 인증과 업적 전송은 계속됩니다. 계정 선택과 현재 인증 소유자 확인은 기존 전송 조건을 따릅니다.
+
+배지 원본 재생성은 `python Unity/tools/Create-AchievementIcons17.py --expanded`를 사용합니다. Editor 검증은 기존 프로젝트 캐시에서 `-batchmode -nographics -executeMethod PickDoll.Checks.WeekSeventeenServiceChecks.RunExpandedAchievementReview --pickdoll-week17-check`를 실행합니다. UI는 기기 언어가 영어일 때 업적 화면만 영어를 사용하고 나머지 언어는 한국어를 사용합니다.

@@ -64,10 +64,12 @@ namespace PickDoll
             if (!configuration) configuration = Resources.Load<GameServicesConfiguration>("GameServicesConfiguration");
             var backend = new GooglePlayGamesBackend(configuration);
             savedGames = backend;
+            var book = FindAnyObjectByType<CollectionBook>();
             Session = new GameServicesSession(backend,
                 configuration ? configuration.Catalog : new AchievementCatalog("", "", ""),
                 () => receiver.Count, () => Time.realtimeSinceStartupAsDouble,
-                () => Application.internetReachability != NetworkReachability.NotReachable);
+                () => Application.internetReachability != NetworkReachability.NotReachable,
+                () => book ? book.CollectedSpecies : 0);
             receiver.Acquired += Acquired;
             focused = Application.isFocused;
             UpdatePause();

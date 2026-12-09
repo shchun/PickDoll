@@ -1,4 +1,3 @@
-using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -100,7 +99,7 @@ namespace PickDoll
                     state == MilestoneSyncState.RetryWaiting ? "다시 시도 대기 중" : "동기화 준비 완료";
                 rows[i].text = threshold + "개 수집   /   " + label;
             }
-            bool pending = session.Milestones.Any(r => session.Total >= r.Threshold && session.MilestoneState(r.Threshold) != MilestoneSyncState.Sent);
+            bool pending = session.HasPendingAchievements;
             actionLabel.text = session.State == GameServicesState.SigningIn ? "로그인 중…" : services.SavedGamesNeedsReview
                 ? (services.CanAcknowledgeSavedGamesReview ? "충돌 확인 후 저장 재시도" : "충돌 검토가 필요해요") :
                 session.IsAuthenticated ? (services.SavedGamesSyncPending ? "동기화 중…" :
