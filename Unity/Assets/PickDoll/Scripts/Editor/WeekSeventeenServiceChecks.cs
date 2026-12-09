@@ -315,7 +315,7 @@ namespace PickDoll.Checks
                 {
                     f.Backend.ImmediateSend = (id, callback) => callback(true); f.SignIn();
                     for (int i = 0; i < 30; i++) f.Session.Tick();
-                    Require(f.Backend.SendCalls == 3 && f.Session.Milestones.All(r => f.Session.MilestoneState(r.Threshold) == MilestoneSyncState.Sent), "synchronous completion duplicated deliveries");
+                    Require(f.Backend.SendCalls == 3 && f.Session.Milestones.Count(r => f.Session.MilestoneState(r.Threshold) == MilestoneSyncState.Sent) == 3, "synchronous completion duplicated deliveries");
                 }
             });
             Case("account_change_invalidates_inflight_callbacks_and_confirmations", () =>
@@ -1007,8 +1007,110 @@ namespace PickDoll.Checks
             RunAll();
             Case("issued_achievement_configuration_and_delivery", IssuedAchievementConfiguration);
             Case("expanded_achievement_migration_and_scroll_layout", ExpandedAchievementBook);
+            Case("sync_panel_actual_delivery_and_active_owner", AchievementSyncPanel);
             Debug.Log(Report);
             EditorApplication.Exit(failures == 0 ? 0 : 1);
+        }
+
+        static void AchievementSyncPanel()
+        {
+            const BindingFlags privateInstance = BindingFlags.NonPublic | BindingFlags.Instance;
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var canvas = new GameObject("Sync layout fixture", typeof(Canvas)).GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            var safe = new GameObject("Safe Area", typeof(RectTransform)).GetComponent<RectTransform>();
+            safe.SetParent(canvas.transform, false);
+            safe.sizeDelta = new Vector2(700, 1400);
+            var host = new GameObject("Play Games sync fixture");
+            var services = host.AddComponent<GameServicesController>();
+            var receiver = host.AddComponent<PrizeReceiver>();
+            var panel = host.AddComponent<GameServicesPanel>();
+            panel.services = services;
+            var store = new CollectionStore(Path.Combine(WeekSeventeenCheckIsolation.Root, "panel-fixture", "collection-v2.json"));
+            typeof(PrizeReceiver).GetProperty("Store").SetValue(receiver, store);
+            typeof(GameServicesController).GetField("receiver", privateInstance).SetValue(services, receiver);
+            var backend = new Backend();
+            var catalog = Resources.Load<GameServicesConfiguration>("GameServicesConfiguration").Catalog;
+            int total = 11, species = 9;
+            bool online = true;
+            using var session = new GameServicesSession(backend, catalog, () => total, () => 0, () => online, () => species);
+            typeof(GameServicesController).GetProperty("Session").SetValue(services, session);
+
+            typeof(GameServicesPanel).GetMethod("Start", privateInstance).Invoke(panel, null);
+            var modal = (RectTransform)typeof(GameServicesPanel).GetField("panel", privateInstance).GetValue(panel);
+            modal.gameObject.SetActive(true);
+            var list = modal.Find("Achievement sync list").GetComponent<ScrollRect>();
+            void Refresh(bool english)
+            {
+                typeof(GameServicesPanel).GetField("englishMilestones", privateInstance).SetValue(panel, english);
+                typeof(GameServicesPanel).GetMethod("Update", privateInstance).Invoke(panel, null);
+                Canvas.ForceUpdateCanvases();
+            }
+            Refresh(false);
+            var labels = list.content.GetComponentsInChildren<Text>();
+            Require(labels.Length == 10 && labels[7].text.Contains("3종") && labels[7].text.Contains("로그인 필요") &&
+                labels[9].text.Contains("12종") && labels[9].text.Contains("미달성"), "guest or species rows are incorrect");
+
+            session.SignIn(false);
+            backend.CompleteAuth(0, player: "panel-A");
+            Refresh(true);
+            Require(labels[7].text.Contains("Switch to account collection") && backend.Sends.Count == 0,
+                "unconfirmed account displayed as ready to send");
+            Require(store.SetActiveAccount("panel-A"), "could not activate matching collection");
+            typeof(GameServicesController).GetMethod("TickAccountSession", privateInstance).Invoke(services, null);
+            Refresh(true);
+            Require(labels[7].text.Contains("Sending") && labels[8].text.Contains("Sending") &&
+                backend.Sends.Select(send => send.Id).SequenceEqual(new[] { catalog.Rules[0].Id, catalog.Rules[7].Id, catalog.Rules[8].Id }),
+                "displayed sends do not match the three earned milestones");
+            backend.Sends[0].Callback(true);
+            backend.Sends[1].Callback(true);
+            backend.Sends[2].Callback(false);
+            Refresh(true);
+            Require(labels[0].text.EndsWith("Synced") && labels[7].text.EndsWith("Synced") &&
+                labels[8].text.EndsWith("Waiting to retry") && labels[9].text.EndsWith("Locked"),
+                "callback outcomes did not update the matching rows");
+            online = false;
+            session.Tick();
+            Refresh(true);
+            Require(labels[8].text.EndsWith("Offline") && labels[7].text.EndsWith("Synced"), "offline rows did not retain completed status");
+            Require(store.SetActiveAccount("panel-B"), "could not activate different collection");
+            Refresh(false);
+            Require(labels[0].text.EndsWith("계정 도감 전환 필요") && labels[7].text.EndsWith("계정 도감 전환 필요"),
+                "previous account status leaked into a different collection");
+            typeof(GameServicesController).GetField("pendingAccountKey", privateInstance).SetValue(services, session.AccountKey);
+            Refresh(false);
+            Require(!list.gameObject.activeSelf, "account-choice prompt did not hide achievement statuses");
+            typeof(GameServicesController).GetField("pendingAccountKey", privateInstance).SetValue(services, "");
+
+            foreach (var size in new[] { new Vector2(380, 780), new Vector2(540, 900), new Vector2(780, 730), new Vector2(1060, 680) })
+            {
+                safe.sizeDelta = size;
+                foreach (bool english in new[] { false, true })
+                {
+                    Refresh(english);
+                    Require(list.viewport.rect.height < list.content.rect.height && list.verticalScrollbar,
+                        "achievement list did not scroll");
+                    for (int end = 0; end <= 1; end++)
+                    {
+                        list.verticalNormalizedPosition = end;
+                        Canvas.ForceUpdateCanvases();
+                        var row = labels[end == 0 ? 9 : 0].rectTransform;
+                        var bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(list.viewport, row);
+                        Require(bounds.min.y >= list.viewport.rect.yMin - 1 && bounds.max.y <= list.viewport.rect.yMax + 1,
+                            "scroll endpoint clips a row at " + size);
+                    }
+                    foreach (var label in labels)
+                    {
+                        var rect = label.rectTransform.rect;
+                        var settings = label.GetGenerationSettings(rect.size);
+                        settings.resizeTextForBestFit = false;
+                        settings.fontSize = label.resizeTextMinSize;
+                        float height = new TextGenerator().GetPreferredHeight(label.text, settings) / label.pixelsPerUnit;
+                        Require(height <= rect.height + 1, "sync row cannot fit at " + size + ": " + label.text);
+                    }
+                }
+                Debug.Log("PICKDOLL_ACHIEVEMENT_SYNC_LAYOUT_PASS " + size);
+            }
         }
 
         static void IssuedAchievementConfiguration()

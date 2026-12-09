@@ -9,7 +9,7 @@ namespace PickDoll
     public enum GameServicesAvailability { Ready, SetupRequired, Unsupported }
     public enum GameSignInResult { Success, Cancelled, Failed }
     public enum GameServicesState { Guest, SetupRequired, Unsupported, SigningIn, SignedIn, Offline, Cancelled, Failed, TimedOut }
-    public enum MilestoneSyncState { Locked, WaitingForSetup, WaitingForSignIn, Pending, Sending, RetryWaiting, RetryRequired, Sent }
+    public enum MilestoneSyncState { Locked, WaitingForSetup, WaitingForSignIn, Pending, Sending, RetryWaiting, RetryRequired, Sent, WaitingForOwner, Offline }
     public enum SavedGamesSyncStatus { Success, Unavailable, Failed }
     public sealed class SavedGamesSyncResult
     {
@@ -82,7 +82,6 @@ namespace PickDoll
         readonly Rule[] legacyRules;
         readonly Rule[] rules;
         public IReadOnlyList<Rule> Rules => Array.AsReadOnly(rules);
-        internal IReadOnlyList<Rule> LegacyRules => Array.AsReadOnly(legacyRules);
         public bool IsConfigured { get; }
         public AchievementCatalog(string ten, string twenty, string fifty, string hundred = "", string twoHundred = "",
             string fiveHundred = "", string thousand = "", string speciesThree = "", string speciesSix = "", string speciesTwelve = "")
@@ -149,7 +148,7 @@ namespace PickDoll
                 return string.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(playerId.Trim())).Select(b => b.ToString("x2")));
         }
         public bool CanSignIn => !disposed && catalog.IsConfigured && backend.Availability == GameServicesAvailability.Ready;
-        public IReadOnlyList<AchievementCatalog.Rule> Milestones => catalog.LegacyRules;
+        public IReadOnlyList<AchievementCatalog.Rule> Milestones { get; }
         public bool HasPendingAchievements => deliveries.Any(d => !d.Sent && HasEarned(d.Rule));
 
         public GameServicesSession(IGameServicesBackend backend, AchievementCatalog catalog,
@@ -161,6 +160,7 @@ namespace PickDoll
             this.speciesCount = speciesCount ?? (() => 0);
             this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
             this.online = online ?? throw new ArgumentNullException(nameof(online));
+            Milestones = catalog.Rules;
             deliveries = catalog.DeliveryRules().Select(r => new Delivery { Rule = r }).ToArray();
             RefreshAvailability();
         }
@@ -243,13 +243,16 @@ namespace PickDoll
                 if (!delivery.Sent && !delivery.InFlight) { delivery.Attempts = 0; delivery.NextAttempt = 0; delivery.Generation++; }
         }
 
-        public MilestoneSyncState MilestoneState(int threshold)
+        public MilestoneSyncState MilestoneState(int threshold, bool allowAchievementSends = true)
         {
-            var delivery = deliveries.First(d => d.Rule.Threshold == threshold);
-            if (!HasEarned(delivery.Rule)) return MilestoneSyncState.Locked;
-            if (delivery.Sent) return MilestoneSyncState.Sent;
-            if (!CanSignIn) return MilestoneSyncState.WaitingForSetup;
+            var delivery = deliveries.FirstOrDefault(d => d.Rule.Threshold == threshold);
+            var rule = delivery?.Rule ?? Milestones.First(r => r.Threshold == threshold);
+            if (!HasEarned(rule)) return MilestoneSyncState.Locked;
+            if (delivery == null || !CanSignIn) return MilestoneSyncState.WaitingForSetup;
             if (!authenticated) return MilestoneSyncState.WaitingForSignIn;
+            if (!allowAchievementSends) return MilestoneSyncState.WaitingForOwner;
+            if (delivery.Sent) return MilestoneSyncState.Sent;
+            if (State == GameServicesState.Offline) return MilestoneSyncState.Offline;
             if (delivery.InFlight) return MilestoneSyncState.Sending;
             if (delivery.Attempts >= MaxSendAttempts) return MilestoneSyncState.RetryRequired;
             return clock() < delivery.NextAttempt ? MilestoneSyncState.RetryWaiting : MilestoneSyncState.Pending;

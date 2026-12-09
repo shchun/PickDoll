@@ -10,7 +10,10 @@ namespace PickDoll
         public bool IsOpen => panel && panel.gameObject.activeSelf;
         RectTransform safe, panel, backdrop;
         Text status, total, actionLabel;
+        const float MilestoneRowHeight = 56;
         Text[] rows;
+        ScrollRect milestoneList;
+        bool englishMilestones;
         Button action;
         Button connectGuest, keepGuest;
         public string StatusText => status ? status.text : "";
@@ -30,8 +33,8 @@ namespace PickDoll
             Label(panel, "Play 게임즈", 235, 30);
             status = Label(panel, "게스트로 계속 플레이할 수 있어요.", 148, 23, 112);
             total = Label(panel, "", 70, 23);
-            rows = new Text[3];
-            for (int i = 0; i < rows.Length; i++) rows[i] = Label(panel, "", 12 - i * 42, 22);
+            englishMilestones = Application.systemLanguage == SystemLanguage.English;
+            CreateMilestoneList();
             var login = Box("Sign in to Play Games", panel, new Vector2(0, -132), new Vector2(360, 46));
             actionLabel = AddButton(login, "로그인", () => services.MainAction()); action = login.GetComponent<Button>();
             var connect = Box("Connect guest collection", panel, new Vector2(0, -132), new Vector2(420, 46));
@@ -70,7 +73,7 @@ namespace PickDoll
             {
                 status.text = "게스트 기록을 이 계정과 합칠까요?\n" + services.SavedGamesMessage;
                 total.text = "게스트 " + services.GetGuestTotal() + "  ·  계정 " + services.GetPendingAccountTotal() + "  ·  합계 " + services.GetPendingMergePreview();
-                for (int i = 0; i < rows.Length; i++) rows[i].text = "";
+                milestoneList.gameObject.SetActive(false);
                 action.gameObject.SetActive(false); connectGuest.gameObject.SetActive(true); keepGuest.gameObject.SetActive(true);
                 return;
             }
@@ -90,16 +93,16 @@ namespace PickDoll
             if (!string.IsNullOrEmpty(services.CollectionBackupWarning))
                 status.text += "\n저장 백업을 확인해야 해요.";
             total.text = (services.IsAccountCollectionActive ? "계정 수집  " : "게스트 수집  ") + session.Total;
+            milestoneList.gameObject.SetActive(true);
+            if (rows == null) CreateMilestoneRows(session);
+            bool canSendAchievements = services.CanSendAchievements;
             for (int i = 0; i < rows.Length; i++)
             {
-                int threshold = session.Milestones[i].Threshold;
-                var state = session.MilestoneState(threshold);
-                string label = state == MilestoneSyncState.Locked ? "미달성" : state == MilestoneSyncState.Sent ? "동기화 완료" :
-                    state == MilestoneSyncState.Sending ? "전송 중…" : state == MilestoneSyncState.RetryRequired ? "다시 시도 가능" :
-                    state == MilestoneSyncState.RetryWaiting ? "다시 시도 대기 중" : "동기화 준비 완료";
-                rows[i].text = threshold + "개 수집   /   " + label;
+                var rule = session.Milestones[i];
+                var state = session.MilestoneState(rule.Threshold, canSendAchievements);
+                rows[i].text = rule.DisplayTitle(englishMilestones) + "  ·  " + MilestoneLabel(state, englishMilestones);
             }
-            bool pending = session.HasPendingAchievements;
+            bool pending = canSendAchievements && session.HasPendingAchievements;
             actionLabel.text = session.State == GameServicesState.SigningIn ? "로그인 중…" : services.SavedGamesNeedsReview
                 ? (services.CanAcknowledgeSavedGamesReview ? "충돌 확인 후 저장 재시도" : "충돌 검토가 필요해요") :
                 session.IsAuthenticated ? (services.SavedGamesSyncPending ? "동기화 중…" :
@@ -109,6 +112,78 @@ namespace PickDoll
                 (services.CanAcknowledgeSavedGamesReview || session.CanSignIn &&
                     (!session.IsAuthenticated || !services.SavedGamesSyncPending && (pending || services.CanManuallySync)));
         }
+        void CreateMilestoneList()
+        {
+            var area = Box("Achievement sync list", panel, Vector2.zero, Vector2.zero);
+            area.anchorMin = new Vector2(0, .5f); area.anchorMax = new Vector2(1, .5f);
+            area.offsetMin = new Vector2(18, -103); area.offsetMax = new Vector2(-18, 48);
+            milestoneList = area.gameObject.AddComponent<ScrollRect>();
+            milestoneList.horizontal = false;
+            milestoneList.movementType = ScrollRect.MovementType.Clamped;
+            milestoneList.scrollSensitivity = MilestoneRowHeight;
+
+            var viewport = new GameObject("Achievement sync viewport", typeof(RectTransform), typeof(RectMask2D), typeof(Image))
+                .GetComponent<RectTransform>();
+            viewport.SetParent(area, false);
+            viewport.anchorMin = Vector2.zero; viewport.anchorMax = Vector2.one;
+            viewport.offsetMin = new Vector2(4, 4); viewport.offsetMax = new Vector2(-42, -4);
+            viewport.GetComponent<Image>().color = Color.clear;
+            milestoneList.viewport = viewport;
+
+            var content = new GameObject("Achievement sync rows", typeof(RectTransform)).GetComponent<RectTransform>();
+            content.SetParent(viewport, false);
+            content.pivot = new Vector2(.5f, 1);
+            content.anchorMin = Vector2.up; content.anchorMax = Vector2.one;
+            content.offsetMin = content.offsetMax = Vector2.zero;
+            milestoneList.content = content;
+
+            var track = Box("Achievement sync scrollbar", area, Vector2.zero, Vector2.zero);
+            track.anchorMin = Vector2.right; track.anchorMax = Vector2.one;
+            track.offsetMin = new Vector2(-40, 4); track.offsetMax = new Vector2(-4, -4);
+            track.GetComponent<SoftPanel>().color = new Color(.16f, .08f, .17f);
+            var inset = new GameObject("Scrollbar sliding area", typeof(RectTransform)).GetComponent<RectTransform>();
+            inset.SetParent(track, false);
+            inset.anchorMin = Vector2.zero; inset.anchorMax = Vector2.one;
+            inset.offsetMin = new Vector2(10, 4); inset.offsetMax = new Vector2(-10, -4);
+            var handle = Box("Scrollbar handle", inset, Vector2.zero, Vector2.zero);
+            handle.GetComponent<SoftPanel>().color = new Color(.78f, .53f, .70f);
+            var scrollbar = track.gameObject.AddComponent<Scrollbar>();
+            scrollbar.handleRect = handle;
+            scrollbar.targetGraphic = handle.GetComponent<SoftPanel>();
+            scrollbar.direction = Scrollbar.Direction.BottomToTop;
+            scrollbar.SetValueWithoutNotify(1);
+            milestoneList.verticalScrollbar = scrollbar;
+        }
+
+        void CreateMilestoneRows(GameServicesSession session)
+        {
+            var content = milestoneList.content;
+            rows = new Text[session.Milestones.Count];
+            content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, rows.Length * MilestoneRowHeight);
+            for (int i = 0; i < rows.Length; i++)
+            {
+                var row = Label(content, "", 0, 20, MilestoneRowHeight);
+                row.rectTransform.anchorMin = Vector2.up; row.rectTransform.anchorMax = Vector2.one;
+                row.rectTransform.anchoredPosition = new Vector2(0, -MilestoneRowHeight * (i + .5f));
+                row.rectTransform.sizeDelta = new Vector2(-12, MilestoneRowHeight);
+                rows[i] = row;
+            }
+        }
+
+        static string MilestoneLabel(MilestoneSyncState state, bool english) => state switch
+        {
+            MilestoneSyncState.Locked => english ? "Locked" : "미달성",
+            MilestoneSyncState.WaitingForSetup => english ? "Setup required" : "설정 필요",
+            MilestoneSyncState.WaitingForSignIn => english ? "Sign in to sync" : "로그인 필요",
+            MilestoneSyncState.WaitingForOwner => english ? "Switch to account collection" : "계정 도감 전환 필요",
+            MilestoneSyncState.Offline => english ? "Offline" : "오프라인",
+            MilestoneSyncState.Sent => english ? "Synced" : "동기화 완료",
+            MilestoneSyncState.Sending => english ? "Sending…" : "전송 중…",
+            MilestoneSyncState.RetryRequired => english ? "Retry available" : "다시 시도 가능",
+            MilestoneSyncState.RetryWaiting => english ? "Waiting to retry" : "다시 시도 대기 중",
+            _ => english ? "Ready to sync" : "동기화 준비 완료"
+        };
+
         static RectTransform Box(string name, Transform parent, Vector2 position, Vector2 size)
         {
             var rect = new GameObject(name, typeof(RectTransform), typeof(SoftPanel)).GetComponent<RectTransform>();

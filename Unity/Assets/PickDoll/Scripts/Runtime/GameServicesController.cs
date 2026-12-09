@@ -15,6 +15,8 @@ namespace PickDoll
         public bool NeedsAccountChoice => !string.IsNullOrEmpty(pendingAccountKey);
         public bool IsAccountCollectionActive => Session != null && Session.IsAuthenticated &&
             receiver?.Store != null && receiver.Store.ActiveOwner == Session.AccountKey;
+        internal bool CanSendAchievements => !WeekEighteenSavedGamesProbe.Requested &&
+            !NeedsAccountChoice && IsAccountCollectionActive;
         public bool CanManuallySync => CanRequestManualSync(IsAccountCollectionActive, NeedsAccountChoice,
             Application.internetReachability != NetworkReachability.NotReachable, SavedGamesNeedsReview,
             syncQueued, syncBusy, syncBlockedUntilRestart);
@@ -162,8 +164,7 @@ namespace PickDoll
                 SavedGamesMessage = "기기 저장이 복구됐어요. 새 수집 기록은 이 기기에 저장돼요.";
         }
 
-        void TickAccountSession() => Session?.Tick(!WeekEighteenSavedGamesProbe.Requested &&
-            !NeedsAccountChoice && IsAccountCollectionActive);
+        void TickAccountSession() => Session?.Tick(CanSendAchievements);
 
         void PrepareAccount()
         {
