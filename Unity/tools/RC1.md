@@ -2,6 +2,8 @@
 
 Use the reviewed commit and a dedicated OS temporary log. Run the read-only batch check with `-batchmode -quit -projectPath <Unity project> -executeMethod PickDoll.Editor.WeekTwentyFourRelease.Preflight -logFile <temporary log>`. This checks the committed scene, Android package, ABI, minimum API and Play Games SDK configuration without building.
 
+If the SDK resource check fails, confirm Unity can resolve the `PlayGamesSettings` script and load the settings resource before exporting. The export checks the serialized SDK App ID as well, since Unity can report success even after dropping the settings script fields.
+
 ## Release bundle
 
 The Console owner supplies the approved version name, approved version code, and maximum used version code across all Play tracks. Provide these as `PICKDOLL_RC_VERSION`, `PICKDOLL_RC_VERSION_CODE` and `PICKDOLL_RC_PLAY_MAX_VERSION_CODE`. The export rejects a code that does not exceed both the Console maximum and the checked-in code.

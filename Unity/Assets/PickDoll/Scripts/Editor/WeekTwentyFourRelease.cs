@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.Build;
@@ -13,6 +14,7 @@ namespace PickDoll.Editor
     public static class WeekTwentyFourRelease
     {
         const string Scene = WeekTwentyOneBuilder.ScenePath;
+        const string SdkSettingsPath = "Assets/GooglePlayGames/Resources/PlayGamesSettings.asset";
         const int TargetApi = 36;
         const int MaxVersionCode = 2100000000;
 
@@ -31,6 +33,10 @@ namespace PickDoll.Editor
             Require(config && config.IsConfigured && config.applicationId.Trim() == PlayGamesIds.app_id &&
                 config.achievement10 == PlayGamesIds.achievement && config.achievement20 == PlayGamesIds.achievement_2 &&
                 config.achievement50 == PlayGamesIds.achievement_3, "Play Games resources differ from the committed configuration.");
+            var sdk = GooglePlayGames.PlayGamesSettings.LoadInstance();
+            Require(sdk && AssetDatabase.GetAssetPath(sdk) == SdkSettingsPath &&
+                MonoScript.FromScriptableObject(sdk)?.GetClass() == typeof(GooglePlayGames.PlayGamesSettings) &&
+                sdk.AppId == config.applicationId.Trim(), "Play Games SDK resource is missing, has no script, or has the wrong App ID.");
             string settingsPath = Path.Combine(Directory.GetParent(Application.dataPath).FullName,
                 "ProjectSettings", "GooglePlayGameSettings.txt");
             var settings = File.ReadAllLines(settingsPath);
@@ -80,6 +86,7 @@ namespace PickDoll.Editor
                 });
                 Require(report != null && report.summary.result == BuildResult.Succeeded,
                     "Release Gradle export failed.");
+                CheckExportedSdkSettings(project);
                 Debug.Log($"PICKDOLL_RC1_EXPORT_READY project={project} version={version} code={code} target_sdk={TargetApi}");
             }
             finally
@@ -91,6 +98,16 @@ namespace PickDoll.Editor
                 EditorUserBuildSettings.exportAsGoogleAndroidProject = oldExport;
                 EditorUserBuildSettings.buildAppBundle = oldBundle;
             }
+        }
+
+        static void CheckExportedSdkSettings(string project)
+        {
+            // In this Unity Android export the individual Resources asset is stored by GUID.
+            // Unity can report a successful build even when it serialized the asset without its script fields.
+            string settings = Path.Combine(project, "unityLibrary", "src", "main", "assets", "bin", "Data",
+                AssetDatabase.AssetPathToGUID(SdkSettingsPath));
+            Require(File.Exists(settings) && Encoding.ASCII.GetString(File.ReadAllBytes(settings))
+                .Contains(PlayGamesIds.app_id), "Exported Play Games SDK settings do not contain the App ID.");
         }
 
         static int ReadCode(string name)
