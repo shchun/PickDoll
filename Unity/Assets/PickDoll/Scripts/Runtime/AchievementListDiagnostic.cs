@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace PickDoll
 {
-#if UNITY_EDITOR || (UNITY_ANDROID && DEVELOPMENT_BUILD)
+#if UNITY_EDITOR || (UNITY_ANDROID && PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC)
     internal sealed class AchievementListDiagnostic
     {
         internal const string IntentExtra = "pickdoll.achievementListDiagnostic";
@@ -62,7 +62,7 @@ namespace PickDoll
     }
 #endif
 
-#if UNITY_EDITOR || (UNITY_ANDROID && DEVELOPMENT_BUILD)
+#if UNITY_EDITOR || (UNITY_ANDROID && PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC)
     internal static class AndroidAchievementListDiagnostic
     {
         internal static bool IsRequested()

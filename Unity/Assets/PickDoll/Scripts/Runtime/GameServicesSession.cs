@@ -133,7 +133,7 @@ namespace PickDoll
         readonly Func<bool> online;
         readonly Delivery[] deliveries;
         int authGeneration;
-#if UNITY_ANDROID && DEVELOPMENT_BUILD && !UNITY_EDITOR
+#if UNITY_ANDROID && PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC && !UNITY_EDITOR
         internal int AuthenticationGeneration => authGeneration;
 #endif
         double signInDeadline, pausedAt;

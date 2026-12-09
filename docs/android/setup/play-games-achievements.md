@@ -36,6 +36,6 @@ CSV는 헤더 없이 UTF-8로 작성합니다. 새 업적은 앱이 로컬 영�
 
 ## 업적 목록 조회 진단
 
-Android Development 빌드의 일반 실행에 문자열 인수 `--es pickdoll.achievementListDiagnostic compare`를 앱 시작 Intent에 추가합니다. 승인된 시험 환경에서 새 프로세스로 시작하고 Unity 로그의 `PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC` 행을 확인합니다. 일반 로그인과 계정 도감 선택을 완료해야 하며, 대상의 일반 자동 전송이 끝난 뒤 프로세스당 최대 한 쌍을 실행합니다.
+내부 진단 전용 Android 빌드의 일반 실행에 문자열 인수 `--es pickdoll.achievementListDiagnostic compare`를 앱 시작 Intent에 추가합니다. 승인된 시험 환경에서 새 프로세스로 시작하고 Unity 로그의 `PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC` 행을 확인합니다. 일반 로그인과 계정 도감 선택을 완료해야 하며, 대상의 일반 자동 전송이 끝난 뒤 프로세스당 최대 한 쌍을 실행합니다.
 
-대상은 누적 10개, 고유 3종, 고유 6종입니다. 같은 인증 세대에서 SDK `load(false)` 다음 `load(true)`를 한 번만 호출합니다. 로그는 공개 업적 키별 누락/잠김/해금 관측과 응답의 stale 여부, 수치 Task 코드 및 경과를 기록합니다. 조회 실패는 미확인으로, 소유자 변경이나 시간 초과는 폐기로 기록합니다. 진단은 SDK 목록 캐시를 갱신할 수 있습니다. 진단 코드에서 별도 업적 전송이나 저장 조작은 호출하지 않습니다. 기존 게임의 서비스 동작은 평소와 같습니다. Android Release 및 기존 Play code28에는 활성화 경로가 없습니다.
+대상은 누적 10개, 고유 3종, 고유 6종입니다. 같은 인증 세대에서 SDK `load(false)` 다음 `load(true)`를 한 번만 호출합니다. 로그는 공개 업적 키별 누락/잠김/해금 관측과 응답의 stale 여부, 수치 Task 코드 및 경과를 기록합니다. 조회 실패는 미확인으로, 소유자 변경이나 시간 초과는 폐기로 기록합니다. 진단은 SDK 목록 캐시를 갱신할 수 있습니다. 진단 코드에서 별도 업적 전송이나 저장 조작은 호출하지 않습니다. 기존 게임의 서비스 동작은 평소와 같습니다. 표준 Release 및 기존 Play code28에는 활성화 경로가 없습니다. 진단용 Gradle 내보내기는 RC1과 같은 입력으로 `-executeMethod PickDoll.Editor.WeekTwentyFourRelease.ExportAchievementDiagnosticGradle`을 실행합니다. 성공 마커는 `PICKDOLL_RC1_ACHIEVEMENT_DIAGNOSTIC_EXPORT_READY`입니다. 진단용과 표준 내보내기 모두 Release 옵션을 사용하며, 진단용에만 빌드 단위 define을 전달합니다. 표준 `ExportGradle`은 IL2CPP 메타데이터에서 진입 인수와 로그가 빠졌는지 확인합니다. 실제 내부 트랙 검증에는 Play App Signing으로 배포된 진단 빌드와 별도 승인이 필요합니다.

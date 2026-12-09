@@ -15,6 +15,7 @@ namespace PickDoll.Editor
     {
         const string Scene = WeekTwentyOneBuilder.ScenePath;
         const string SdkSettingsPath = "Assets/GooglePlayGames/Resources/PlayGamesSettings.asset";
+        const string AchievementDiagnosticDefine = "PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC";
         const int TargetApi = 36;
         const int MaxVersionCode = 2100000000;
 
@@ -47,9 +48,16 @@ namespace PickDoll.Editor
             Debug.Log($"PICKDOLL_RC1_PREFLIGHT_PASS scene={Scene} min_sdk=26 target_sdk={TargetApi} abi=arm64-v8a");
         }
 
-        public static void ExportGradle()
+        public static void ExportGradle() => ExportGradle(false);
+
+        public static void ExportAchievementDiagnosticGradle() => ExportGradle(true);
+
+        static void ExportGradle(bool diagnostic)
         {
             Preflight();
+            Require(!PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.Android).Split(';')
+                .Any(symbol => symbol.Trim() == AchievementDiagnosticDefine),
+                "Remove the achievement diagnostic define from persistent Android settings.");
             Require(EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android,
                 "Select the Android build target for export.");
             string version = Environment.GetEnvironmentVariable("PICKDOLL_RC_VERSION");
@@ -82,12 +90,15 @@ namespace PickDoll.Editor
                     scenes = new[] { Scene },
                     locationPathName = project,
                     target = BuildTarget.Android,
-                    options = BuildOptions.None
+                    options = BuildOptions.None,
+                    extraScriptingDefines = diagnostic ? new[] { AchievementDiagnosticDefine } : Array.Empty<string>()
                 });
                 Require(report != null && report.summary.result == BuildResult.Succeeded,
                     "Release Gradle export failed.");
                 CheckExportedSdkSettings(project);
-                Debug.Log($"PICKDOLL_RC1_EXPORT_READY project={project} version={version} code={code} target_sdk={TargetApi}");
+                CheckAchievementDiagnostic(project, diagnostic);
+                string ready = diagnostic ? "PICKDOLL_RC1_ACHIEVEMENT_DIAGNOSTIC_EXPORT_READY" : "PICKDOLL_RC1_EXPORT_READY";
+                Debug.Log($"{ready} project={project} version={version} code={code} target_sdk={TargetApi}");
             }
             finally
             {
@@ -108,6 +119,18 @@ namespace PickDoll.Editor
                 AssetDatabase.AssetPathToGUID(SdkSettingsPath));
             Require(File.Exists(settings) && Encoding.ASCII.GetString(File.ReadAllBytes(settings))
                 .Contains(PlayGamesIds.app_id), "Exported Play Games SDK settings do not contain the App ID.");
+        }
+
+        static void CheckAchievementDiagnostic(string project, bool expected)
+        {
+            string metadata = Path.Combine(project, "unityLibrary", "src", "main", "assets", "bin", "Data",
+                "Managed", "Metadata", "global-metadata.dat");
+            Require(File.Exists(metadata), "Exported IL2CPP metadata is missing.");
+            string data = Encoding.ASCII.GetString(File.ReadAllBytes(metadata));
+            Require(data.Contains("pickdoll.achievementListDiagnostic") == expected &&
+                data.Contains(AchievementDiagnosticDefine + " ") == expected,
+                "Exported achievement diagnostic intent or log does not match the selected build.");
+            Debug.Log($"PICKDOLL_RC1_ACHIEVEMENT_DIAGNOSTIC_INCLUDED {expected}");
         }
 
         static int ReadCode(string name)

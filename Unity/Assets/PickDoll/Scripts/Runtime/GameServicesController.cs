@@ -8,7 +8,7 @@ namespace PickDoll
     public sealed class GameServicesController : MonoBehaviour
     {
         const double SavedGamesRequestTimeout = 30;
-#if UNITY_ANDROID && DEVELOPMENT_BUILD && !UNITY_EDITOR
+#if UNITY_ANDROID && PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC && !UNITY_EDITOR
         static bool achievementDiagnosticStarted;
         bool achievementDiagnosticRequested;
         AchievementListDiagnostic achievementDiagnostic;
@@ -77,7 +77,7 @@ namespace PickDoll
                 () => receiver.Count, () => Time.realtimeSinceStartupAsDouble,
                 () => Application.internetReachability != NetworkReachability.NotReachable,
                 () => book ? book.CollectedSpecies : 0);
-#if UNITY_ANDROID && DEVELOPMENT_BUILD && !UNITY_EDITOR
+#if UNITY_ANDROID && PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC && !UNITY_EDITOR
             achievementDiagnosticRequested = AndroidAchievementListDiagnostic.IsRequested();
 #endif
             receiver.Acquired += Acquired;
@@ -147,7 +147,7 @@ namespace PickDoll
                 SavedGamesMessage = "동기화 시간이 초과됐어요. 이 기기의 기록은 안전해요. 앱을 다시 시작한 뒤 시도하세요.";
                 LocalDiagnostics.Write("saved_games", "stage=timeout");
             }
-#if UNITY_ANDROID && DEVELOPMENT_BUILD && !UNITY_EDITOR
+#if UNITY_ANDROID && PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC && !UNITY_EDITOR
             TickAchievementDiagnostic();
 #endif
             if (syncQueued && !syncBusy && Time.realtimeSinceStartupAsDouble >= syncAt) StartSavedGamesSync();
@@ -158,7 +158,7 @@ namespace PickDoll
                     LocalDiagnostics.Write("game_services", "state=" + lastState); // No player ID or credentials.
             }
         }
-#if UNITY_ANDROID && DEVELOPMENT_BUILD && !UNITY_EDITOR
+#if UNITY_ANDROID && PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC && !UNITY_EDITOR
         void TickAchievementDiagnostic()
         {
             if (achievementDiagnostic == null)
