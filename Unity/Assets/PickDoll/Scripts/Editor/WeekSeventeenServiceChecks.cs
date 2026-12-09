@@ -1005,9 +1005,51 @@ namespace PickDoll.Checks
                 !Environment.GetCommandLineArgs().Contains(WeekSeventeenCheckIsolation.Argument))
                 throw new InvalidOperationException("Run this review in isolated batch Edit Mode.");
             RunAll();
+            Case("issued_achievement_configuration_and_delivery", IssuedAchievementConfiguration);
             Case("expanded_achievement_migration_and_scroll_layout", ExpandedAchievementBook);
             Debug.Log(Report);
             EditorApplication.Exit(failures == 0 ? 0 : 1);
+        }
+
+        static void IssuedAchievementConfiguration()
+        {
+            var configuration = Resources.Load<GameServicesConfiguration>("GameServicesConfiguration");
+            Require(configuration && configuration.IsConfigured && configuration.applicationId == "363534134272",
+                "Play Games configuration or App ID changed");
+            var expected = new[]
+            {
+                (10, false, "CgkIgNjKosoKEAIQAQ"),
+                (20, false, "CgkIgNjKosoKEAIQAg"),
+                (50, false, "CgkIgNjKosoKEAIQAw"),
+                (100, false, "CgkIgNjKosoKEAIQBw"),
+                (200, false, "CgkIgNjKosoKEAIQCw"),
+                (500, false, "CgkIgNjKosoKEAIQCA"),
+                (1000, false, "CgkIgNjKosoKEAIQCg"),
+                (3, true, "CgkIgNjKosoKEAIQCQ"),
+                (6, true, "CgkIgNjKosoKEAIQBg"),
+                (12, true, "CgkIgNjKosoKEAIQBQ")
+            };
+            var catalog = configuration.Catalog;
+            Require(catalog.Rules.Select(rule => (rule.Threshold, rule.DistinctSpecies, rule.Id)).SequenceEqual(expected),
+                "resource has an incorrect or duplicate achievement ID");
+
+            foreach (var (threshold, distinct, id) in expected)
+            {
+                int total = distinct ? 1000 : threshold - 1;
+                int species = distinct ? threshold - 1 : 12;
+                var backend = new Backend();
+                using var session = new GameServicesSession(backend, catalog, () => total, () => 0, () => true, () => species);
+                session.SignIn(false);
+                backend.CompleteAuth(0);
+                session.Tick();
+                Require(!backend.Sends.Any(send => send.Id == id), "sent before threshold: " + id);
+                if (distinct) species++; else total++;
+                session.Tick(false);
+                Require(!backend.Sends.Any(send => send.Id == id), "sent while owner gate was closed: " + id);
+                session.Tick();
+                session.Tick();
+                Require(backend.Sends.Count(send => send.Id == id) == 1, "expected one send at threshold: " + id);
+            }
         }
 
         static void ExpandedAchievementBook()

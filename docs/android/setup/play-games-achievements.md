@@ -7,13 +7,13 @@
 | `10` | `achievement10` | 첫 수집가 / 인형을 누적 10개 획득하세요. | First Collector / Collect 10 plushies in total. | [achievement-10.png](../media/week-17/achievements/achievement-10.png) | CgkIgNjKosoKEAIQAQ |
 | `20` | `achievement20` | 꾸준한 수집가 / 인형을 누적 20개 획득하세요. | Steady Collector / Collect 20 plushies in total. | [achievement-20.png](../media/week-17/achievements/achievement-20.png) | CgkIgNjKosoKEAIQAg |
 | `50` | `achievement50` | 인형 수집가 / 인형을 누적 50개 획득하세요. | Plush Collector / Collect 50 plushies in total. | [achievement-50.png](../media/week-17/achievements/achievement-50.png) | CgkIgNjKosoKEAIQAw |
-| `100` | `achievement100` | 인형 100개 수집 / 인형을 누적 100개 획득하세요. | Collect 100 plushies / Collect 100 plushies in total. | [achievement-100.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-100.png) | 등록 후 발급 |
-| `200` | `achievement200` | 인형 200개 수집 / 인형을 누적 200개 획득하세요. | Collect 200 plushies / Collect 200 plushies in total. | [achievement-200.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-200.png) | 등록 후 발급 |
-| `500` | `achievement500` | 인형 500개 수집 / 인형을 누적 500개 획득하세요. | Collect 500 plushies / Collect 500 plushies in total. | [achievement-500.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-500.png) | 등록 후 발급 |
-| `1000` | `achievement1000` | 인형 1000개 수집 / 인형을 누적 1000개 획득하세요. | Collect 1000 plushies / Collect 1000 plushies in total. | [achievement-1000.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-1000.png) | 등록 후 발급 |
-| `species-3` | `achievementSpecies3` | 서로 다른 인형 3종 / 서로 다른 인형을 3종 획득하세요. | Collect 3 different plushies / Collect 3 different plush species. | [achievement-species-3.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-species-3.png) | 등록 후 발급 |
-| `species-6` | `achievementSpecies6` | 서로 다른 인형 6종 / 서로 다른 인형을 6종 획득하세요. | Collect 6 different plushies / Collect 6 different plush species. | [achievement-species-6.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-species-6.png) | 등록 후 발급 |
-| `species-12` | `achievementSpecies12` | 서로 다른 인형 12종 / 서로 다른 인형을 12종 획득하세요. | Collect 12 different plushies / Collect 12 different plush species. | [achievement-species-12.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-species-12.png) | 등록 후 발급 |
+| `100` | `achievement100` | 인형 100개 수집 / 인형을 누적 100개 획득하세요. | Collect 100 plushies / Collect 100 plushies in total. | [achievement-100.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-100.png) | CgkIgNjKosoKEAIQBw |
+| `200` | `achievement200` | 인형 200개 수집 / 인형을 누적 200개 획득하세요. | Collect 200 plushies / Collect 200 plushies in total. | [achievement-200.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-200.png) | CgkIgNjKosoKEAIQCw |
+| `500` | `achievement500` | 인형 500개 수집 / 인형을 누적 500개 획득하세요. | Collect 500 plushies / Collect 500 plushies in total. | [achievement-500.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-500.png) | CgkIgNjKosoKEAIQCA |
+| `1000` | `achievement1000` | 인형 1000개 수집 / 인형을 누적 1000개 획득하세요. | Collect 1000 plushies / Collect 1000 plushies in total. | [achievement-1000.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-1000.png) | CgkIgNjKosoKEAIQCg |
+| `species-3` | `achievementSpecies3` | 서로 다른 인형 3종 / 서로 다른 인형을 3종 획득하세요. | Collect 3 different plushies / Collect 3 different plush species. | [achievement-species-3.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-species-3.png) | CgkIgNjKosoKEAIQCQ |
+| `species-6` | `achievementSpecies6` | 서로 다른 인형 6종 / 서로 다른 인형을 6종 획득하세요. | Collect 6 different plushies / Collect 6 different plush species. | [achievement-species-6.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-species-6.png) | CgkIgNjKosoKEAIQBg |
+| `species-12` | `achievementSpecies12` | 서로 다른 인형 12종 / 서로 다른 인형을 12종 획득하세요. | Collect 12 different plushies / Collect 12 different plush species. | [achievement-species-12.png](../../../Unity/Assets/PickDoll/Resources/CollectionBadges/achievement-species-12.png) | CgkIgNjKosoKEAIQBQ |
 
 ## 신규 7개 일괄 등록
 
@@ -30,6 +30,6 @@ CSV는 헤더 없이 UTF-8로 작성합니다. 새 업적은 앱이 로컬 영�
 
 ## 발급 ID 연결
 
-신규 업적의 발급 ID를 안정 키별로 확인한 뒤 `Unity/Assets/PickDoll/Resources/GameServicesConfiguration.asset`의 위 구성 필드에 입력합니다. 기존 세 ID와 App ID는 유지합니다. 빈 신규 필드와 중복 신규 ID는 전송 대상에서 제외됩니다. 미연결 항목도 로컬 배지로 표시되며, 기존 인증과 업적 전송은 계속됩니다. 계정 선택과 현재 인증 소유자 확인은 기존 전송 조건을 따릅니다.
+신규 발급 ID 7개를 위 안정 키에 따라 `Unity/Assets/PickDoll/Resources/GameServicesConfiguration.asset`에 연결했습니다. 기존 세 ID와 App ID는 유지합니다. 빈 신규 필드와 중복 신규 ID는 전송 대상에서 제외됩니다. 미연결 항목도 로컬 배지로 표시되며, 기존 인증과 업적 전송은 계속됩니다. 계정 선택과 현재 인증 소유자 확인은 기존 전송 조건을 따릅니다.
 
 배지 원본 재생성은 `python Unity/tools/Create-AchievementIcons17.py --expanded`를 사용합니다. Editor 검증은 기존 프로젝트 캐시에서 `-batchmode -nographics -executeMethod PickDoll.Checks.WeekSeventeenServiceChecks.RunExpandedAchievementReview --pickdoll-week17-check`를 실행합니다. UI는 기기 언어가 영어일 때 업적 화면만 영어를 사용하고 나머지 언어는 한국어를 사용합니다.
