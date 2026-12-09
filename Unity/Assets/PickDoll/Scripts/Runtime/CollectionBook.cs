@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
@@ -18,6 +19,32 @@ namespace PickDoll {
   private Vector2 listSize;
   private bool thumbnailRenderingFailed;
   private int thumbnailCursor;
+  private RectTransform achievements;
+  private Text achievementSource;
+  private ScrollRect achievementList;
+  private HashSet<string> catalogSpecies;
+  private CollectionStore speciesStore;
+  private string speciesOwner;
+  private int speciesTotal, collectedSpecies;
+  private Text[] achievementProgress;
+  private RawImage[] achievementIcons;
+  private int displayedTotal=-1;
+  private bool displayedGuest, achievementsInEnglish;
+  private int displayedSpecies;
+  private static readonly IReadOnlyList<AchievementCatalog.Rule> achievementRules=new AchievementCatalog("","","").Rules;
+  internal int CollectedSpecies {
+   get {
+    var store=receiver.Store;
+    if(store==null)return 0;
+    if(store!=speciesStore||store.ActiveOwner!=speciesOwner||store.Total!=speciesTotal){
+     speciesStore=store;
+     speciesOwner=store.ActiveOwner;
+     speciesTotal=store.Total;
+     collectedSpecies=store.CountDistinctSpecies(catalogSpecies);
+    }
+    return collectedSpecies;
+   }
+  }
   private sealed class Card {
    public SoftPanel border;
    public RawImage icon;
@@ -37,7 +64,7 @@ namespace PickDoll {
    modal=Panel("Collection modal",safe,new Vector2(.5f,.5f),Vector2.zero,Vector2.zero,new Color(.12f,.07f,.16f,.98f));modal.anchorMin=new Vector2(.035f,.06f);modal.anchorMax=new Vector2(.965f,.94f);modal.offsetMin=modal.offsetMax=Vector2.zero;
    var close=Panel("Close collection",modal,new Vector2(1,1),new Vector2(-74,-40),new Vector2(125,48),new Color(.63f,.23f,.41f));Button(close,"닫기",()=>SetOpen(false),20);
    var heading=Panel("Book heading",modal,Vector2.zero,Vector2.zero,Vector2.zero,Color.clear);
-   Place(heading,Vector2.up,Vector2.one,new Vector2(12,-67),new Vector2(-143,-17));
+   Place(heading,Vector2.up,Vector2.one,new Vector2(143,-67),new Vector2(-143,-17));
    heading.GetComponent<SoftPanel>().raycastTarget=false;
    Label(heading,"내 인형 도감",25);
    var view=Panel("Model preview",modal,new Vector2(.5f,.5f),Vector2.zero,Vector2.zero,Color.clear);view.anchorMin=new Vector2(.08f,.52f);view.anchorMax=new Vector2(.92f,.89f);view.offsetMin=view.offsetMax=Vector2.zero;
@@ -48,32 +75,112 @@ namespace PickDoll {
    Place(title,new Vector2(.05f,.49f),new Vector2(.95f,.49f),new Vector2(0,-21),new Vector2(0,21));
    title.GetComponent<SoftPanel>().raycastTarget=false;
    caption=Label(title,"",25);
+   catalogSpecies=new HashSet<string>(models.Select(body=>body.GetComponent<PrizeIdentity>().SpeciesId),System.StringComparer.Ordinal);
    CreateCardList();
+   CreateAchievements();
    modal.gameObject.SetActive(false);blocker.gameObject.SetActive(false);previewCamera.gameObject.SetActive(false);
+  }
+  private void CreateAchievements(){
+   achievementsInEnglish=Application.systemLanguage==SystemLanguage.English;
+   var open=Panel("Open collection achievements",modal,Vector2.up,new Vector2(74,-40),new Vector2(125,48),new Color(.32f,.14f,.26f));
+   Button(open,achievementsInEnglish?"Badges":"업적",()=>SetAchievements(true),20);
+   achievements=Panel("Collection achievements",modal,Vector2.zero,Vector2.zero,Vector2.zero,new Color(.12f,.07f,.16f));
+   Place(achievements,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
+   var back=Panel("Back to collection",achievements,Vector2.up,new Vector2(74,-40),new Vector2(125,48),new Color(.32f,.14f,.26f));
+   Button(back,achievementsInEnglish?"Collection":"도감",()=>SetAchievements(false),20);
+   var close=Panel("Close achievements",achievements,Vector2.one,new Vector2(-74,-40),new Vector2(125,48),new Color(.63f,.23f,.41f));
+   Button(close,achievementsInEnglish?"Close":"닫기",()=>SetOpen(false),20);
+   var heading=Panel("Achievement heading",achievements,Vector2.up,Vector2.zero,Vector2.zero,Color.clear);
+   Place(heading,Vector2.up,Vector2.one,new Vector2(143,-67),new Vector2(-143,-17));
+   Label(heading,achievementsInEnglish?"Achievements":"수집 업적",25);
+   var source=Panel("Achievement progress source",achievements,Vector2.zero,Vector2.zero,Vector2.zero,Color.clear);
+   Place(source,Vector2.up,Vector2.one,new Vector2(14,-126),new Vector2(-14,-73));
+   source.GetComponent<SoftPanel>().raycastTarget=false;
+   achievementSource=Label(source,"",22);
+   var area=Panel("Achievement list",achievements,Vector2.zero,Vector2.zero,Vector2.zero,new Color(.09f,.05f,.12f));
+   Place(area,Vector2.zero,Vector2.one,new Vector2(14,14),new Vector2(-14,-132));
+   achievementList=CreateScrollList(area,"Achievement");
+   var content=new GameObject("Achievement rows",typeof(RectTransform)).GetComponent<RectTransform>();
+   content.SetParent(achievementList.viewport,false);
+   content.pivot=Vector2.up;
+   Place(content,Vector2.up,Vector2.one,Vector2.zero,Vector2.zero);
+   achievementList.content=content;
+   const float rowHeight=112, gap=8;
+   content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,gap+(rowHeight+gap)*achievementRules.Count);
+   achievementProgress=new Text[achievementRules.Count];
+   achievementIcons=new RawImage[achievementRules.Count];
+   for(int i=0;i<achievementRules.Count;i++){
+    var rule=achievementRules[i];
+    float top=gap+(rowHeight+gap)*i;
+    var badge=Panel("Collection "+rule.Badge,content,Vector2.zero,Vector2.zero,Vector2.zero,new Color(.26f,.14f,.27f));
+    Place(badge,Vector2.up,Vector2.one,new Vector2(4,-top-rowHeight),new Vector2(-4,-top));
+    var iconRect=new GameObject("Achievement badge",typeof(RectTransform),typeof(RawImage)).GetComponent<RectTransform>();
+    var icon=iconRect.GetComponent<RawImage>();icon.raycastTarget=false;
+    var fitter=iconRect.gameObject.AddComponent<AspectRatioFitter>();
+    fitter.aspectMode=AspectRatioFitter.AspectMode.FitInParent;fitter.aspectRatio=1;
+    var iconBox=new GameObject("Badge area",typeof(RectTransform)).GetComponent<RectTransform>();
+    iconBox.SetParent(badge,false);
+    Place(iconBox,new Vector2(.05f,.13f),new Vector2(.27f,.87f),Vector2.zero,Vector2.zero);
+    iconRect.SetParent(iconBox,false);
+    achievementIcons[i]=icon;
+    var title=Label(badge,rule.DisplayTitle(achievementsInEnglish),25);
+    Place(title.rectTransform,new Vector2(.29f,.63f),new Vector2(.98f,.96f),Vector2.zero,Vector2.zero);
+    var description=Label(badge,rule.Description(achievementsInEnglish),18);
+    Place(description.rectTransform,new Vector2(.29f,.32f),new Vector2(.98f,.65f),Vector2.zero,Vector2.zero);
+    var progress=Label(badge,"",22);
+    Place(progress.rectTransform,new Vector2(.29f,.04f),new Vector2(.98f,.34f),Vector2.zero,Vector2.zero);
+    achievementProgress[i]=progress;
+   }
+   achievements.gameObject.SetActive(false);
+  }
+  private void SetAchievements(bool value){
+   achievements.gameObject.SetActive(value);
+   previewCamera.gameObject.SetActive(IsOpen&&!value);
+   achievementList.StopMovement();
+   if(!value)return;
+   list.StopMovement();
+   achievements.SetAsLastSibling();
+   for(int i=0;i<achievementIcons.Length;i++)
+    if(!achievementIcons[i].texture)achievementIcons[i].texture=Resources.Load<Texture2D>("CollectionBadges/"+achievementRules[i].Badge);
+   RefreshAchievements();
+  }
+  private void RefreshAchievements(){
+   var store=receiver.Store;
+   int total=store?.Total??0;
+   int species=CollectedSpecies;
+   bool guest=store==null||store.IsGuestActive;
+   if(total==displayedTotal&&species==displayedSpecies&&guest==displayedGuest)return;
+   displayedTotal=total;
+   displayedGuest=guest;
+   displayedSpecies=species;
+   achievementSource.text=achievementsInEnglish
+    ? (guest?"Guest collection":"Account collection")+$" · {total} collected · {species} species\nSeparate from Play Games sync"
+    : (guest?"게스트 도감":"계정 도감")+" · "+total+"개 · "+species+"종\nPlay 게임즈 전송과 별개";
+   for(int i=0;i<achievementRules.Count;i++){
+    var rule=achievementRules[i];
+    int goal=rule.Threshold;
+    int progress=rule.Progress(total,species);
+    bool earned=progress>=goal;
+    achievementIcons[i].color=earned?Color.white:new Color(.66f,.66f,.70f);
+    achievementProgress[i].color=earned?LabelColor:UndiscoveredColor;
+    string progressLabel=Mathf.Min(progress,goal)+" / "+goal;
+    achievementProgress[i].text=achievementsInEnglish
+     ? progressLabel+(earned?" · Earned":" · In progress")
+     : progressLabel+(rule.DistinctSpecies?"종":"개")+(earned?" · 달성":" · 진행 중");
+   }
   }
   private static void Place(RectTransform rect,Vector2 min,Vector2 max,Vector2 insetMin,Vector2 insetMax){
    rect.anchorMin=min;rect.anchorMax=max;rect.offsetMin=insetMin;rect.offsetMax=insetMax;
   }
-  private void CreateCardList(){
-   var area=Panel("Collection list",modal,Vector2.zero,Vector2.zero,Vector2.zero,new Color(.09f,.05f,.12f));
-   Place(area,new Vector2(.035f,.035f),new Vector2(.965f,.455f),Vector2.zero,Vector2.zero);
-   list=area.gameObject.AddComponent<ScrollRect>();
-   list.horizontal=false;list.movementType=ScrollRect.MovementType.Clamped;list.scrollSensitivity=42;
-   var viewport=new GameObject("Card viewport",typeof(RectTransform),typeof(RectMask2D),typeof(Image)).GetComponent<RectTransform>();
+  private ScrollRect CreateScrollList(RectTransform area,string prefix){
+   var scroll=area.gameObject.AddComponent<ScrollRect>();
+   scroll.horizontal=false;scroll.movementType=ScrollRect.MovementType.Clamped;scroll.scrollSensitivity=42;
+   var viewport=new GameObject(prefix=="Collection"?"Card viewport":"Achievement viewport",typeof(RectTransform),typeof(RectMask2D),typeof(Image)).GetComponent<RectTransform>();
    viewport.SetParent(area,false);
    Place(viewport,Vector2.zero,Vector2.one,new Vector2(8,8),new Vector2(-56,-8));
    viewport.GetComponent<Image>().color=Color.clear;
-   list.viewport=viewport;
-   var content=new GameObject("Cards",typeof(RectTransform),typeof(GridLayoutGroup)).GetComponent<RectTransform>();
-   content.SetParent(viewport,false);
-   content.anchorMin=new Vector2(0,1);content.anchorMax=Vector2.one;content.pivot=new Vector2(.5f,1);
-   content.anchoredPosition=Vector2.zero;content.sizeDelta=Vector2.zero;
-   grid=content.GetComponent<GridLayoutGroup>();
-   grid.padding=new RectOffset(4,4,4,4);
-   grid.spacing=new Vector2(CardGap,CardGap);grid.constraint=GridLayoutGroup.Constraint.FixedColumnCount;
-   list.content=content;
-
-   var track=Panel("Collection scrollbar",area,Vector2.zero,Vector2.zero,Vector2.zero,Color.clear);
+   scroll.viewport=viewport;
+   var track=Panel(prefix+" scrollbar",area,Vector2.zero,Vector2.zero,Vector2.zero,Color.clear);
    Place(track,new Vector2(1,0),Vector2.one,new Vector2(-50,8),new Vector2(-6,-8));
    var bar=track.gameObject.AddComponent<Scrollbar>();
    var rail=Panel("Scrollbar rail",track,Vector2.zero,Vector2.zero,Vector2.zero,new Color(.20f,.12f,.24f));
@@ -86,7 +193,24 @@ namespace PickDoll {
    bar.handleRect=handle;bar.targetGraphic=handle.GetComponent<SoftPanel>();
    bar.direction=Scrollbar.Direction.BottomToTop;
    bar.value=1;
-   list.verticalScrollbar=bar;
+   scroll.verticalScrollbar=bar;
+
+   return scroll;
+  }
+  private void CreateCardList(){
+   var area=Panel("Collection list",modal,Vector2.zero,Vector2.zero,Vector2.zero,new Color(.09f,.05f,.12f));
+   Place(area,new Vector2(.035f,.035f),new Vector2(.965f,.455f),Vector2.zero,Vector2.zero);
+   list=CreateScrollList(area,"Collection");
+   var viewport=list.viewport;
+   var content=new GameObject("Cards",typeof(RectTransform),typeof(GridLayoutGroup)).GetComponent<RectTransform>();
+   content.SetParent(viewport,false);
+   content.anchorMin=new Vector2(0,1);content.anchorMax=Vector2.one;content.pivot=new Vector2(.5f,1);
+   content.anchoredPosition=Vector2.zero;content.sizeDelta=Vector2.zero;
+   grid=content.GetComponent<GridLayoutGroup>();
+   grid.padding=new RectOffset(4,4,4,4);
+   grid.spacing=new Vector2(CardGap,CardGap);grid.constraint=GridLayoutGroup.Constraint.FixedColumnCount;
+   list.content=content;
+
 
    cards=new Card[models.Length];
    for(int i=0;i<cards.Length;i++){
@@ -141,6 +265,7 @@ namespace PickDoll {
     Time.timeScale=0;
    }else{
     list.StopMovement();
+    achievements.gameObject.SetActive(false);
     Time.timeScale=previousTimeScale;
     machine.enabled=machineWasEnabled;
    }
@@ -252,7 +377,10 @@ namespace PickDoll {
   }
   private void Update(){
    if(comboText){comboText.transform.parent.gameObject.SetActive(combo.Remaining>0);comboText.text=combo.Remaining>0?(combo.Chain.Count>1?combo.Chain.Count+" 연속 획득":"다음 인형")+"  "+combo.Remaining.ToString("0.0")+"초":"";}
-   if(IsOpen){LayoutCards();Refresh();RenderNextThumbnail();}
+   if(IsOpen){
+    if(achievements.gameObject.activeSelf)RefreshAchievements();
+    else{LayoutCards();Refresh();RenderNextThumbnail();}
+   }
   }
   private void OnDestroy(){
    if(IsOpen)Time.timeScale=previousTimeScale;

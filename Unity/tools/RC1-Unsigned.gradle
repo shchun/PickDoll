@@ -1,0 +1,10 @@
+// Use only with the isolated Unity export. Signing is a separate interactive step.
+gradle.beforeProject { project ->
+    if (project.path == ':launcher') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.extensions.getByName('androidComponents').finalizeDsl { android ->
+                android.buildTypes.getByName('release').signingConfig = null
+            }
+        }
+    }
+}

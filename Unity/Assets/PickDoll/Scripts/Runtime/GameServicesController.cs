@@ -8,6 +8,11 @@ namespace PickDoll
     public sealed class GameServicesController : MonoBehaviour
     {
         const double SavedGamesRequestTimeout = 30;
+#if UNITY_ANDROID && PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC && !UNITY_EDITOR
+        static bool achievementDiagnosticStarted;
+        bool achievementDiagnosticRequested;
+        AchievementListDiagnostic achievementDiagnostic;
+#endif
         public static bool DiagnosticsPathIsIsolated => !WeekSeventeenCheckIsolation.Requested ||
             WeekSeventeenCheckIsolation.IsIsolatedPath(LocalDiagnostics.DirectoryPath);
         public GameServicesConfiguration configuration;
@@ -15,6 +20,8 @@ namespace PickDoll
         public bool NeedsAccountChoice => !string.IsNullOrEmpty(pendingAccountKey);
         public bool IsAccountCollectionActive => Session != null && Session.IsAuthenticated &&
             receiver?.Store != null && receiver.Store.ActiveOwner == Session.AccountKey;
+        internal bool CanSendAchievements => !WeekEighteenSavedGamesProbe.Requested &&
+            !NeedsAccountChoice && IsAccountCollectionActive;
         public bool CanManuallySync => CanRequestManualSync(IsAccountCollectionActive, NeedsAccountChoice,
             Application.internetReachability != NetworkReachability.NotReachable, SavedGamesNeedsReview,
             syncQueued, syncBusy, syncBlockedUntilRestart);
@@ -64,10 +71,15 @@ namespace PickDoll
             if (!configuration) configuration = Resources.Load<GameServicesConfiguration>("GameServicesConfiguration");
             var backend = new GooglePlayGamesBackend(configuration);
             savedGames = backend;
+            var book = FindAnyObjectByType<CollectionBook>();
             Session = new GameServicesSession(backend,
                 configuration ? configuration.Catalog : new AchievementCatalog("", "", ""),
                 () => receiver.Count, () => Time.realtimeSinceStartupAsDouble,
-                () => Application.internetReachability != NetworkReachability.NotReachable);
+                () => Application.internetReachability != NetworkReachability.NotReachable,
+                () => book ? book.CollectedSpecies : 0);
+#if UNITY_ANDROID && PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC && !UNITY_EDITOR
+            achievementDiagnosticRequested = AndroidAchievementListDiagnostic.IsRequested();
+#endif
             receiver.Acquired += Acquired;
             focused = Application.isFocused;
             UpdatePause();
@@ -135,6 +147,9 @@ namespace PickDoll
                 SavedGamesMessage = "동기화 시간이 초과됐어요. 이 기기의 기록은 안전해요. 앱을 다시 시작한 뒤 시도하세요.";
                 LocalDiagnostics.Write("saved_games", "stage=timeout");
             }
+#if UNITY_ANDROID && PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC && !UNITY_EDITOR
+            TickAchievementDiagnostic();
+#endif
             if (syncQueued && !syncBusy && Time.realtimeSinceStartupAsDouble >= syncAt) StartSavedGamesSync();
             if (lastState != Session.State)
             {
@@ -143,6 +158,36 @@ namespace PickDoll
                     LocalDiagnostics.Write("game_services", "state=" + lastState); // No player ID or credentials.
             }
         }
+#if UNITY_ANDROID && PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC && !UNITY_EDITOR
+        void TickAchievementDiagnostic()
+        {
+            if (achievementDiagnostic == null)
+            {
+                if (!achievementDiagnosticRequested || achievementDiagnosticStarted || !CanSendAchievements ||
+                    !Session.IsCurrentPlatformAccount() || Session.State != GameServicesState.SignedIn) return;
+                foreach (int threshold in AchievementListDiagnostic.Thresholds)
+                {
+                    var state = Session.MilestoneState(threshold, true);
+                    if (state == MilestoneSyncState.Pending || state == MilestoneSyncState.Sending ||
+                        state == MilestoneSyncState.RetryWaiting) return;
+                }
+                // Observe after the ordinary sends settle, so forceReload cannot affect those attempts.
+                var ids = Array.ConvertAll(AchievementListDiagnostic.Thresholds, threshold =>
+                    System.Linq.Enumerable.First(Session.Milestones, rule => rule.Threshold == threshold).Id);
+                if (Array.Exists(ids, string.IsNullOrEmpty)) return;
+                achievementDiagnosticStarted = true;
+                var session = Session;
+                int generation = session.AuthenticationGeneration;
+                achievementDiagnostic = new AchievementListDiagnostic(
+                    () => this && Session == session && session.AuthenticationGeneration == generation &&
+                        CanSendAchievements && session.IsCurrentPlatformAccount(),
+                    () => Time.realtimeSinceStartupAsDouble,
+                    (force, done) => AndroidAchievementListDiagnostic.Load(ids, force, done),
+                    line => Debug.Log("PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC " + line));
+            }
+            achievementDiagnostic.Tick();
+        }
+#endif
         void Acquired(PrizeIdentity prize)
         {
             TickAccountSession();
@@ -160,8 +205,7 @@ namespace PickDoll
                 SavedGamesMessage = "기기 저장이 복구됐어요. 새 수집 기록은 이 기기에 저장돼요.";
         }
 
-        void TickAccountSession() => Session?.Tick(!WeekEighteenSavedGamesProbe.Requested &&
-            !NeedsAccountChoice && IsAccountCollectionActive);
+        void TickAccountSession() => Session?.Tick(CanSendAchievements);
 
         void PrepareAccount()
         {

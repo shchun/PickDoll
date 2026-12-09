@@ -6,6 +6,11 @@ using System.Text;
 #if UNITY_EDITOR
 using GooglePlayGames.BasicApi;
 using GooglePlayGames.BasicApi.SavedGame;
+using System.Reflection;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.UI;
 #endif
 
 namespace PickDoll.Checks
@@ -94,6 +99,53 @@ namespace PickDoll.Checks
         static void RunAll()
         {
             results.Clear(); failures = 0;
+            Case("expanded_achievements_thresholds_and_optional_ids", () =>
+            {
+                var catalog = new AchievementCatalog("legacy-10", "legacy-20", "legacy-50",
+                    "new-100", "new-200", "new-500", "new-1000", "new-3", "new-6", "new-12");
+                Require(catalog.Rules.Select(r => r.Threshold).SequenceEqual(new[] { 10, 20, 50, 100, 200, 500, 1000, 3, 6, 12 }),
+                    "unexpected achievement thresholds");
+                foreach (var rule in catalog.Rules)
+                {
+                    int total = rule.DistinctSpecies ? 1000 : rule.Threshold - 1;
+                    int species = rule.DistinctSpecies ? rule.Threshold - 1 : 12;
+                    var backend = new Backend();
+                    using var session = new GameServicesSession(backend, catalog, () => total, () => 0, () => true, () => species);
+                    session.SignIn(false);
+                    backend.CompleteAuth(0);
+                    session.Tick();
+                    Require(rule.Progress(total, species) == rule.Threshold - 1 && backend.Sends.All(send => send.Id != rule.Id),
+                        "achievement unlocked below its threshold: " + rule.Id);
+                    if (rule.DistinctSpecies) species++; else total++;
+                    session.Tick();
+                    session.Tick();
+                    Require(backend.Sends.Count(send => send.Id == rule.Id) == 1, "threshold did not deliver once: " + rule.Id);
+                }
+                var partial = new AchievementCatalog("legacy-10", "legacy-20", "legacy-50",
+                    "legacy-10", "same", "same", "", "", "new-6");
+                var transport = new Backend();
+                int activeSpecies = 6;
+                using var partialSession = new GameServicesSession(transport, partial, () => 1000, () => 0, () => true, () => activeSpecies);
+                partialSession.SignIn(false);
+                transport.CompleteAuth(0);
+                partialSession.Tick(false);
+                Require(partialSession.IsAuthenticated && transport.Sends.Count == 0, "existing authentication or owner gate broke");
+                partialSession.Tick();
+                Require(transport.Sends.Select(send => send.Id).SequenceEqual(new[] { "legacy-10", "legacy-20", "legacy-50", "new-6" }),
+                    "an empty or duplicate optional ID changed existing delivery");
+                var previous = transport.Sends.Last();
+                partialSession.InvalidateAuthentication();
+                partialSession.SignIn(false);
+                transport.CompleteAuth(1, player: "test-B");
+                activeSpecies = 3;
+                previous.Callback(true);
+                partialSession.Tick();
+                Require(transport.Sends.All(send => send.Player != "test-B" || send.Id != "new-6"), "species progress crossed accounts");
+                activeSpecies = 6;
+                partialSession.Tick();
+                Require(transport.Sends.Count(send => send.Player == "test-B" && send.Id == "new-6") == 1,
+                    "new account did not receive its own earned achievement");
+            });
             Case("saved_games_status_distinguishes_commit_acceptance_from_read", () =>
             {
                 var read = new SavedGamesSyncResult { Status = SavedGamesSyncStatus.Success };
@@ -263,7 +315,7 @@ namespace PickDoll.Checks
                 {
                     f.Backend.ImmediateSend = (id, callback) => callback(true); f.SignIn();
                     for (int i = 0; i < 30; i++) f.Session.Tick();
-                    Require(f.Backend.SendCalls == 3 && f.Session.Milestones.All(r => f.Session.MilestoneState(r.Threshold) == MilestoneSyncState.Sent), "synchronous completion duplicated deliveries");
+                    Require(f.Backend.SendCalls == 3 && f.Session.Milestones.Count(r => f.Session.MilestoneState(r.Threshold) == MilestoneSyncState.Sent) == 3, "synchronous completion duplicated deliveries");
                 }
             });
             Case("account_change_invalidates_inflight_callbacks_and_confirmations", () =>
@@ -947,6 +999,317 @@ namespace PickDoll.Checks
                 throw new InvalidOperationException("Refusing to clean outside the generated synthetic test root.");
             if (Directory.Exists(directory)) Directory.Delete(directory, true);
         }
+        public static void RunExpandedAchievementReview()
+        {
+            if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode ||
+                !Environment.GetCommandLineArgs().Contains(WeekSeventeenCheckIsolation.Argument))
+                throw new InvalidOperationException("Run this review in isolated batch Edit Mode.");
+            RunAll();
+            Case("issued_achievement_configuration_and_delivery", IssuedAchievementConfiguration);
+            Case("expanded_achievement_migration_and_scroll_layout", ExpandedAchievementBook);
+            Case("sync_panel_actual_delivery_and_active_owner", AchievementSyncPanel);
+            Case("achievement_list_diagnostic_single_refresh_and_owner_isolation", AchievementListDiagnosticCheck);
+            Debug.Log(Report);
+            EditorApplication.Exit(failures == 0 ? 0 : 1);
+        }
+
+        static void AchievementListDiagnosticCheck()
+        {
+            const BindingFlags instance = BindingFlags.NonPublic | BindingFlags.Instance;
+            var type = typeof(GameServicesSession).Assembly.GetType("PickDoll.AchievementListDiagnostic");
+            var calls = new List<bool>();
+            var callbacks = new List<Action<int?, bool?, bool?[]>>();
+            var logs = new List<string>();
+            bool currentOwner = true;
+            double now = 0;
+            Action<bool, Action<int?, bool?, bool?[]>> load = (force, done) => { calls.Add(force); callbacks.Add(done); };
+            Action CreateTick()
+            {
+                var probe = Activator.CreateInstance(type, instance, null,
+                    new object[] { (Func<bool>)(() => currentOwner), (Func<double>)(() => now), load, (Action<string>)logs.Add }, null);
+                return () => type.GetMethod("Tick", instance).Invoke(probe, null);
+            }
+
+            var tick = CreateTick();
+            tick();
+            tick();
+            Require(calls.SequenceEqual(new[] { false }), "normal lookup ran more than once");
+            now = 1;
+            callbacks[0](0, true, new bool?[] { false, null, true });
+            callbacks[0](0, true, new bool?[] { false, null, true });
+            Require(calls.SequenceEqual(new[] { false, true }), "expected exactly one forced refresh");
+            callbacks[1](0, false, new bool?[] { true, true, true });
+            tick();
+            Require(logs.Count == 2 && logs[0].Contains("stale=True") && logs[0].Contains("species-3:missing") &&
+                logs[1].Contains("stale=False") && logs[1].Contains("species-3:unlocked"), "comparison did not retain distinct observations");
+
+            calls.Clear(); callbacks.Clear(); logs.Clear();
+            tick = CreateTick();
+            tick();
+            currentOwner = false;
+            callbacks[0](0, false, new bool?[] { true, true, true });
+            currentOwner = true;
+            tick();
+            Require(calls.SequenceEqual(new[] { false }) && logs.Count == 1 && logs[0].Contains("discarded=owner_changed"),
+                "previous owner result leaked or started a fresh query");
+
+            calls.Clear(); callbacks.Clear(); logs.Clear();
+            tick = CreateTick();
+            tick();
+            callbacks[0](7, null, null);
+            now += 15;
+            callbacks[1](0, false, new bool?[] { true, true, true });
+            tick();
+            Require(calls.SequenceEqual(new[] { false, true }) && logs.Count == 2 &&
+                logs[0].Contains("task_code=7") && logs[0].Contains("state=unknown") &&
+                logs[1].Contains("discarded=timeout"), "timeout or failure was treated as a valid observation");
+        }
+
+        static void AchievementSyncPanel()
+        {
+            const BindingFlags privateInstance = BindingFlags.NonPublic | BindingFlags.Instance;
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var canvas = new GameObject("Sync layout fixture", typeof(Canvas)).GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            var safe = new GameObject("Safe Area", typeof(RectTransform)).GetComponent<RectTransform>();
+            safe.SetParent(canvas.transform, false);
+            safe.sizeDelta = new Vector2(700, 1400);
+            var host = new GameObject("Play Games sync fixture");
+            var services = host.AddComponent<GameServicesController>();
+            var receiver = host.AddComponent<PrizeReceiver>();
+            var panel = host.AddComponent<GameServicesPanel>();
+            panel.services = services;
+            var store = new CollectionStore(Path.Combine(WeekSeventeenCheckIsolation.Root, "panel-fixture", "collection-v2.json"));
+            typeof(PrizeReceiver).GetProperty("Store").SetValue(receiver, store);
+            typeof(GameServicesController).GetField("receiver", privateInstance).SetValue(services, receiver);
+            var backend = new Backend();
+            var catalog = Resources.Load<GameServicesConfiguration>("GameServicesConfiguration").Catalog;
+            int total = 11, species = 9;
+            bool online = true;
+            using var session = new GameServicesSession(backend, catalog, () => total, () => 0, () => online, () => species);
+            typeof(GameServicesController).GetProperty("Session").SetValue(services, session);
+
+            typeof(GameServicesPanel).GetMethod("Start", privateInstance).Invoke(panel, null);
+            var modal = (RectTransform)typeof(GameServicesPanel).GetField("panel", privateInstance).GetValue(panel);
+            modal.gameObject.SetActive(true);
+            var list = modal.Find("Achievement sync list").GetComponent<ScrollRect>();
+            void Refresh(bool english)
+            {
+                typeof(GameServicesPanel).GetField("englishMilestones", privateInstance).SetValue(panel, english);
+                typeof(GameServicesPanel).GetMethod("Update", privateInstance).Invoke(panel, null);
+                Canvas.ForceUpdateCanvases();
+            }
+            Refresh(false);
+            var labels = list.content.GetComponentsInChildren<Text>();
+            Require(labels.Length == 10 && labels[7].text.Contains("3종") && labels[7].text.Contains("로그인 필요") &&
+                labels[9].text.Contains("12종") && labels[9].text.Contains("미달성"), "guest or species rows are incorrect");
+
+            session.SignIn(false);
+            backend.CompleteAuth(0, player: "panel-A");
+            Refresh(true);
+            Require(labels[7].text.Contains("Switch to account collection") && backend.Sends.Count == 0,
+                "unconfirmed account displayed as ready to send");
+            Require(store.SetActiveAccount("panel-A"), "could not activate matching collection");
+            typeof(GameServicesController).GetMethod("TickAccountSession", privateInstance).Invoke(services, null);
+            Refresh(true);
+            Require(labels[7].text.Contains("Sending") && labels[8].text.Contains("Sending") &&
+                backend.Sends.Select(send => send.Id).SequenceEqual(new[] { catalog.Rules[0].Id, catalog.Rules[7].Id, catalog.Rules[8].Id }),
+                "displayed sends do not match the three earned milestones");
+            backend.Sends[0].Callback(true);
+            backend.Sends[1].Callback(true);
+            backend.Sends[2].Callback(false);
+            Refresh(true);
+            Require(labels[0].text.EndsWith("Synced") && labels[7].text.EndsWith("Synced") &&
+                labels[8].text.EndsWith("Waiting to retry") && labels[9].text.EndsWith("Locked"),
+                "callback outcomes did not update the matching rows");
+            online = false;
+            session.Tick();
+            Refresh(true);
+            Require(labels[8].text.EndsWith("Offline") && labels[7].text.EndsWith("Synced"), "offline rows did not retain completed status");
+            Require(store.SetActiveAccount("panel-B"), "could not activate different collection");
+            Refresh(false);
+            Require(labels[0].text.EndsWith("계정 도감 전환 필요") && labels[7].text.EndsWith("계정 도감 전환 필요"),
+                "previous account status leaked into a different collection");
+            typeof(GameServicesController).GetField("pendingAccountKey", privateInstance).SetValue(services, session.AccountKey);
+            Refresh(false);
+            Require(!list.gameObject.activeSelf, "account-choice prompt did not hide achievement statuses");
+            typeof(GameServicesController).GetField("pendingAccountKey", privateInstance).SetValue(services, "");
+
+            foreach (var size in new[] { new Vector2(380, 780), new Vector2(540, 900), new Vector2(780, 730), new Vector2(1060, 680) })
+            {
+                safe.sizeDelta = size;
+                foreach (bool english in new[] { false, true })
+                {
+                    Refresh(english);
+                    Require(list.viewport.rect.height < list.content.rect.height && list.verticalScrollbar,
+                        "achievement list did not scroll");
+                    for (int end = 0; end <= 1; end++)
+                    {
+                        list.verticalNormalizedPosition = end;
+                        Canvas.ForceUpdateCanvases();
+                        var row = labels[end == 0 ? 9 : 0].rectTransform;
+                        var bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(list.viewport, row);
+                        Require(bounds.min.y >= list.viewport.rect.yMin - 1 && bounds.max.y <= list.viewport.rect.yMax + 1,
+                            "scroll endpoint clips a row at " + size);
+                    }
+                    foreach (var label in labels)
+                    {
+                        var rect = label.rectTransform.rect;
+                        var settings = label.GetGenerationSettings(rect.size);
+                        settings.resizeTextForBestFit = false;
+                        settings.fontSize = label.resizeTextMinSize;
+                        float height = new TextGenerator().GetPreferredHeight(label.text, settings) / label.pixelsPerUnit;
+                        Require(height <= rect.height + 1, "sync row cannot fit at " + size + ": " + label.text);
+                    }
+                }
+                Debug.Log("PICKDOLL_ACHIEVEMENT_SYNC_LAYOUT_PASS " + size);
+            }
+        }
+
+        static void IssuedAchievementConfiguration()
+        {
+            var configuration = Resources.Load<GameServicesConfiguration>("GameServicesConfiguration");
+            Require(configuration && configuration.IsConfigured && configuration.applicationId == "363534134272",
+                "Play Games configuration or App ID changed");
+            var expected = new[]
+            {
+                (10, false, "CgkIgNjKosoKEAIQAQ"),
+                (20, false, "CgkIgNjKosoKEAIQAg"),
+                (50, false, "CgkIgNjKosoKEAIQAw"),
+                (100, false, "CgkIgNjKosoKEAIQBw"),
+                (200, false, "CgkIgNjKosoKEAIQCw"),
+                (500, false, "CgkIgNjKosoKEAIQCA"),
+                (1000, false, "CgkIgNjKosoKEAIQCg"),
+                (3, true, "CgkIgNjKosoKEAIQCQ"),
+                (6, true, "CgkIgNjKosoKEAIQBg"),
+                (12, true, "CgkIgNjKosoKEAIQBQ")
+            };
+            var catalog = configuration.Catalog;
+            Require(catalog.Rules.Select(rule => (rule.Threshold, rule.DistinctSpecies, rule.Id)).SequenceEqual(expected),
+                "resource has an incorrect or duplicate achievement ID");
+
+            foreach (var (threshold, distinct, id) in expected)
+            {
+                int total = distinct ? 1000 : threshold - 1;
+                int species = distinct ? threshold - 1 : 12;
+                var backend = new Backend();
+                using var session = new GameServicesSession(backend, catalog, () => total, () => 0, () => true, () => species);
+                session.SignIn(false);
+                backend.CompleteAuth(0);
+                session.Tick();
+                Require(!backend.Sends.Any(send => send.Id == id), "sent before threshold: " + id);
+                if (distinct) species++; else total++;
+                session.Tick(false);
+                Require(!backend.Sends.Any(send => send.Id == id), "sent while owner gate was closed: " + id);
+                session.Tick();
+                session.Tick();
+                Require(backend.Sends.Count(send => send.Id == id) == 1, "expected one send at threshold: " + id);
+            }
+        }
+
+        static void ExpandedAchievementBook()
+        {
+            const BindingFlags privateInstance = BindingFlags.NonPublic | BindingFlags.Instance;
+            EditorSceneManager.OpenScene("Assets/PickDoll/Scenes/Week21.unity");
+            var book = UnityEngine.Object.FindAnyObjectByType<CollectionBook>();
+            var species = book.models.Select(body => body.GetComponent<PrizeIdentity>().SpeciesId).ToArray();
+            Require(species.Length == 12 && species.Distinct().Count() == 12, "fixture does not use the current catalog");
+            string directory = Path.Combine(WeekSeventeenCheckIsolation.Root, "expanded-achievement-review");
+            Directory.CreateDirectory(directory);
+            string legacyPath = Path.Combine(directory, "collection-v1.json");
+            string storePath = Path.Combine(directory, "collection-v2.json");
+            var receipts = Enumerable.Range(0, 999).Select(i => new CollectionStore.Receipt
+                { ticket = "legacy-" + i, species = species[i % 11] }).ToArray();
+            string legacy = "{\"version\":1,\"receipts\":[" + string.Join(",", receipts.Select(receipt => JsonUtility.ToJson(receipt))) + "]}";
+            File.WriteAllText(legacyPath, legacy);
+            var store = new CollectionStore(storePath);
+            var storeProperty = typeof(PrizeReceiver).GetProperty("Store");
+            storeProperty.SetValue(book.receiver, store);
+            var canvas = new GameObject("Achievement layout fixture", typeof(Canvas)).GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            var safe = new GameObject("Safe Area", typeof(RectTransform)).GetComponent<RectTransform>();
+            safe.SetParent(canvas.transform, false);
+
+            // Build the production UI in Edit Mode, with only the isolated receipt store attached.
+            typeof(CollectionBook).GetMethod("Awake", privateInstance).Invoke(book, null);
+            var modal = (RectTransform)typeof(CollectionBook).GetField("modal", privateInstance).GetValue(book);
+            modal.gameObject.SetActive(true);
+            typeof(CollectionBook).GetMethod("SetAchievements", privateInstance).Invoke(book, new object[] { true });
+            void Refresh() => typeof(CollectionBook).GetMethod("RefreshAchievements", privateInstance).Invoke(book, null);
+            var list = modal.Find("Collection achievements/Achievement list").GetComponent<ScrollRect>();
+            var icons = list.content.GetComponentsInChildren<RawImage>();
+            Require(icons.Length == 10 && icons.All(icon => icon.texture), "missing badge art");
+            Require(icons.Skip(3).All(icon => icon.texture.width == 512 && icon.texture.height == 512),
+                "new badge dimensions changed");
+            Require(icons[5].color == Color.white && icons[6].color != Color.white && icons[9].color != Color.white,
+                "legacy receipts did not load with correct boundary progress");
+            Require(store.Commit("legacy-1", species[1], out bool duplicate) && !duplicate && store.Total == 999,
+                "duplicate receipt advanced progress");
+            Require(store.Commit("new-species", species[11], out bool added) && added, "new receipt failed");
+            Refresh();
+            Require(icons.All(icon => icon.color == Color.white), "1000 total or 12 species did not unlock at exact threshold");
+
+            storeProperty.SetValue(book.receiver, new CollectionStore(storePath));
+            Refresh();
+            Require(icons.All(icon => icon.color == Color.white) && File.ReadAllText(legacyPath) == legacy,
+                "restart lost progress or migration modified legacy data");
+            store = book.receiver.Store;
+            Require(store.SetActiveAccount("achievement-fixture-B"), "account switch failed");
+            Require(store.Commit("removed-species", "not-in-catalog", out added) && added, "unknown-species fixture failed");
+            Refresh();
+            Require(icons.All(icon => icon.color != Color.white), "guest achievements carried over to the account");
+            Require((int)typeof(CollectionBook).GetProperty("CollectedSpecies", privateInstance).GetValue(book) == 0,
+                "unknown catalog ID counted as a discovered species");
+            store.SetGuestActive();
+            Refresh();
+            Require(icons.All(icon => icon.color == Color.white), "guest achievements did not restore");
+
+            foreach (var size in new[] { new Vector2(720, 1500), new Vector2(730, 1900), new Vector2(1040, 1340), new Vector2(1220, 1330) })
+            {
+                safe.sizeDelta = size;
+                Canvas.ForceUpdateCanvases();
+                Require(list.content.childCount == 10 && list.verticalScrollbar && list.viewport.rect.height > 112,
+                    "achievement list is unavailable at " + size);
+                bool overflows = list.content.rect.height > list.viewport.rect.height;
+                list.verticalNormalizedPosition = overflows ? 0 : 1;
+                Canvas.ForceUpdateCanvases();
+                var last = (RectTransform)list.content.GetChild(9);
+                var bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(list.viewport, last);
+                Require(bounds.min.y >= list.viewport.rect.yMin - 1 && bounds.max.y <= list.viewport.rect.yMax + 1,
+                    "last row is clipped at the scroll endpoint " + size);
+                list.verticalNormalizedPosition = 1;
+                Canvas.ForceUpdateCanvases();
+                var first = (RectTransform)list.content.GetChild(0);
+                bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(list.viewport, first);
+                Require(bounds.min.y >= list.viewport.rect.yMin - 1 && bounds.max.y <= list.viewport.rect.yMax + 1,
+                    "first row is clipped at the start " + size);
+                var rules = Catalog().Rules;
+                foreach (bool english in new[] { false, true })
+                {
+                    typeof(CollectionBook).GetField("achievementsInEnglish", privateInstance).SetValue(book, english);
+                    typeof(CollectionBook).GetField("displayedTotal", privateInstance).SetValue(book, -1);
+                    Refresh();
+                    for (int index = 0; index < rules.Count; index++)
+                    {
+                        var labels = list.content.GetChild(index).GetComponentsInChildren<Text>();
+                        labels[0].text = rules[index].DisplayTitle(english);
+                        labels[1].text = rules[index].Description(english);
+                        foreach (var label in labels)
+                        {
+                            var rect = label.rectTransform.rect;
+                            var settings = label.GetGenerationSettings(rect.size);
+                            settings.resizeTextForBestFit = false;
+                            settings.fontSize = label.resizeTextMinSize;
+                            float height = new TextGenerator().GetPreferredHeight(label.text, settings) / label.pixelsPerUnit;
+                            Require(height <= rect.height + 1, "label cannot fit at " + size + ": " + label.text);
+                        }
+                    }
+                }
+                Debug.Log("PICKDOLL_ACHIEVEMENT_LAYOUT_PASS " + size + " viewport=" + list.viewport.rect.size +
+                    (overflows ? " scroll endpoints; Korean/English" : " all rows visible; Korean/English"));
+            }
+        }
+
         [UnityEditor.MenuItem("PickDoll/Week 17/Validate Game Services")]
         public static void Run()
         {

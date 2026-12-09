@@ -121,6 +121,9 @@ namespace PickDoll
         }
 
         public int CountFor(string species) => ActiveReceipts.Count(r => r.species == species);
+        internal int CountDistinctSpecies(ISet<string> catalogSpecies) => ActiveReceipts
+            .Select(receipt => receipt.species).Where(catalogSpecies.Contains).Distinct(StringComparer.Ordinal).Count();
+
         public IReadOnlyList<Receipt> GetActiveReceipts() => Clone(ActiveReceipts);
         public IReadOnlyList<Receipt> GetGuestReceipts() => Clone(ReceiptsFor(GuestOwner));
 

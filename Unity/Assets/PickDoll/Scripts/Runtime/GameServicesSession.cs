@@ -9,7 +9,7 @@ namespace PickDoll
     public enum GameServicesAvailability { Ready, SetupRequired, Unsupported }
     public enum GameSignInResult { Success, Cancelled, Failed }
     public enum GameServicesState { Guest, SetupRequired, Unsupported, SigningIn, SignedIn, Offline, Cancelled, Failed, TimedOut }
-    public enum MilestoneSyncState { Locked, WaitingForSetup, WaitingForSignIn, Pending, Sending, RetryWaiting, RetryRequired, Sent }
+    public enum MilestoneSyncState { Locked, WaitingForSetup, WaitingForSignIn, Pending, Sending, RetryWaiting, RetryRequired, Sent, WaitingForOwner, Offline }
     public enum SavedGamesSyncStatus { Success, Unavailable, Failed }
     public sealed class SavedGamesSyncResult
     {
@@ -57,15 +57,61 @@ namespace PickDoll
         {
             public readonly int Threshold;
             public readonly string Id;
-            public Rule(int threshold, string id) { Threshold = threshold; Id = (id ?? "").Trim(); }
+            public readonly bool DistinctSpecies;
+            public readonly string Title;
+            public string Badge => DistinctSpecies ? "achievement-species-" + Threshold : "achievement-" + Threshold;
+            public Rule(int threshold, string id, string title, bool distinctSpecies = false)
+            {
+                Threshold = threshold;
+                Id = (id ?? "").Trim();
+                Title = title;
+                DistinctSpecies = distinctSpecies;
+            }
+
+            public string DisplayTitle(bool english) => !english ? Title : DistinctSpecies
+                ? $"Collect {Threshold} different plushies" : $"Collect {Threshold} plushies";
+
+            public string Description(bool english) => english
+                ? (DistinctSpecies ? $"Collect {Threshold} different plush species." : $"Collect {Threshold} plushies in total.")
+                : (DistinctSpecies ? $"서로 다른 인형을 {Threshold}종 획득하세요." : $"인형을 누적 {Threshold}개 획득하세요.");
+
+            public int Progress(int total, int species) => DistinctSpecies ? species : total;
         }
+
+        internal const int FirstThreshold = 10, SecondThreshold = 20, ThirdThreshold = 50;
+        readonly Rule[] legacyRules;
         readonly Rule[] rules;
         public IReadOnlyList<Rule> Rules => Array.AsReadOnly(rules);
         public bool IsConfigured { get; }
-        public AchievementCatalog(string ten, string twenty, string fifty)
+        public AchievementCatalog(string ten, string twenty, string fifty, string hundred = "", string twoHundred = "",
+            string fiveHundred = "", string thousand = "", string speciesThree = "", string speciesSix = "", string speciesTwelve = "")
         {
-            rules = new[] { new Rule(10, ten), new Rule(20, twenty), new Rule(50, fifty) };
-            IsConfigured = rules.All(r => r.Id.Length > 0) && rules.Select(r => r.Id).Distinct(StringComparer.Ordinal).Count() == rules.Length;
+            legacyRules = new[]
+            {
+                new Rule(FirstThreshold, ten, "인형 10개 수집"),
+                new Rule(SecondThreshold, twenty, "인형 20개 수집"),
+                new Rule(ThirdThreshold, fifty, "인형 50개 수집")
+            };
+            IsConfigured = legacyRules.All(r => r.Id.Length > 0) &&
+                legacyRules.Select(r => r.Id).Distinct(StringComparer.Ordinal).Count() == legacyRules.Length;
+            rules = legacyRules.Concat(new[]
+            {
+                new Rule(100, hundred, "인형 100개 수집"),
+                new Rule(200, twoHundred, "인형 200개 수집"),
+                new Rule(500, fiveHundred, "인형 500개 수집"),
+                new Rule(1000, thousand, "인형 1000개 수집"),
+                new Rule(3, speciesThree, "서로 다른 인형 3종", true),
+                new Rule(6, speciesSix, "서로 다른 인형 6종", true),
+                new Rule(12, speciesTwelve, "서로 다른 인형 12종", true)
+            }).ToArray();
+        }
+
+        internal IEnumerable<Rule> DeliveryRules()
+        {
+            foreach (var rule in legacyRules) yield return rule;
+            foreach (var rule in rules.Skip(legacyRules.Length))
+                if (rule.Id.Length > 0 && rules.Count(other => other.Id == rule.Id) == 1)
+                    yield return rule;
         }
     }
 
@@ -82,11 +128,14 @@ namespace PickDoll
         }
         readonly IGameServicesBackend backend;
         readonly AchievementCatalog catalog;
-        readonly Func<int> count;
+        readonly Func<int> count, speciesCount;
         readonly Func<double> clock;
         readonly Func<bool> online;
         readonly Delivery[] deliveries;
         int authGeneration;
+#if UNITY_ANDROID && PICKDOLL_ACHIEVEMENT_LIST_DIAGNOSTIC && !UNITY_EDITOR
+        internal int AuthenticationGeneration => authGeneration;
+#endif
         double signInDeadline, pausedAt;
         bool authenticated, paused, disposed;
         string playerId = ""; // Session memory only; never logged or persisted.
@@ -102,17 +151,20 @@ namespace PickDoll
                 return string.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(playerId.Trim())).Select(b => b.ToString("x2")));
         }
         public bool CanSignIn => !disposed && catalog.IsConfigured && backend.Availability == GameServicesAvailability.Ready;
-        public IReadOnlyList<AchievementCatalog.Rule> Milestones => catalog.Rules;
+        public IReadOnlyList<AchievementCatalog.Rule> Milestones { get; }
+        public bool HasPendingAchievements => deliveries.Any(d => !d.Sent && HasEarned(d.Rule));
 
         public GameServicesSession(IGameServicesBackend backend, AchievementCatalog catalog,
-            Func<int> count, Func<double> clock, Func<bool> online)
+            Func<int> count, Func<double> clock, Func<bool> online, Func<int> speciesCount = null)
         {
             this.backend = backend ?? throw new ArgumentNullException(nameof(backend));
             this.catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             this.count = count ?? throw new ArgumentNullException(nameof(count));
+            this.speciesCount = speciesCount ?? (() => 0);
             this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
             this.online = online ?? throw new ArgumentNullException(nameof(online));
-            deliveries = catalog.Rules.Select(r => new Delivery { Rule = r }).ToArray();
+            Milestones = catalog.Rules;
+            deliveries = catalog.DeliveryRules().Select(r => new Delivery { Rule = r }).ToArray();
             RefreshAvailability();
         }
 
@@ -194,17 +246,23 @@ namespace PickDoll
                 if (!delivery.Sent && !delivery.InFlight) { delivery.Attempts = 0; delivery.NextAttempt = 0; delivery.Generation++; }
         }
 
-        public MilestoneSyncState MilestoneState(int threshold)
+        public MilestoneSyncState MilestoneState(int threshold, bool allowAchievementSends = true)
         {
-            var delivery = deliveries.First(d => d.Rule.Threshold == threshold);
-            if (Total < threshold) return MilestoneSyncState.Locked;
-            if (delivery.Sent) return MilestoneSyncState.Sent;
-            if (!CanSignIn) return MilestoneSyncState.WaitingForSetup;
+            var delivery = deliveries.FirstOrDefault(d => d.Rule.Threshold == threshold);
+            var rule = delivery?.Rule ?? Milestones.First(r => r.Threshold == threshold);
+            if (!HasEarned(rule)) return MilestoneSyncState.Locked;
+            if (delivery == null || !CanSignIn) return MilestoneSyncState.WaitingForSetup;
             if (!authenticated) return MilestoneSyncState.WaitingForSignIn;
+            if (!allowAchievementSends) return MilestoneSyncState.WaitingForOwner;
+            if (delivery.Sent) return MilestoneSyncState.Sent;
+            if (State == GameServicesState.Offline) return MilestoneSyncState.Offline;
             if (delivery.InFlight) return MilestoneSyncState.Sending;
             if (delivery.Attempts >= MaxSendAttempts) return MilestoneSyncState.RetryRequired;
             return clock() < delivery.NextAttempt ? MilestoneSyncState.RetryWaiting : MilestoneSyncState.Pending;
         }
+
+        bool HasEarned(AchievementCatalog.Rule rule) =>
+            (rule.DistinctSpecies ? speciesCount() : Total) >= rule.Threshold;
 
         internal bool IsCurrentPlatformAccount()
         {
@@ -231,7 +289,7 @@ namespace PickDoll
             {
                 if (delivery.InFlight && now >= delivery.Deadline)
                     CompleteDelivery(delivery, authGeneration, delivery.Generation, false);
-                if (!allowAchievementSends || !online() || delivery.Sent || delivery.InFlight || Total < delivery.Rule.Threshold ||
+                if (!allowAchievementSends || !online() || delivery.Sent || delivery.InFlight || !HasEarned(delivery.Rule) ||
                     delivery.Attempts >= MaxSendAttempts || now < delivery.NextAttempt) continue;
                 delivery.Attempts++; delivery.InFlight = true; delivery.Deadline = now + SendTimeout;
                 int auth = authGeneration, attempt = ++delivery.Generation;

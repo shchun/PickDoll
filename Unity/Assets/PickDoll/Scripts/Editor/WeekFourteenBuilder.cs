@@ -55,7 +55,7 @@ namespace PickDoll.Editor
             {
                 var slots=PlayerSettings.GetPlatformIcons(UnityEditor.Build.NamedBuildTarget.Android,kind);
                 foreach(var slot in slots)
-                    if(slot.minLayerCount>1){var layers=new Texture2D[Math.Min(3,slot.maxLayerCount)];layers[0]=AssetDatabase.LoadAssetAtPath<Texture2D>(Root+"/icon-background.png");layers[1]=mascot;if(layers.Length>2)layers[2]=AssetDatabase.LoadAssetAtPath<Texture2D>(Root+"/icon-monochrome.png");slot.SetTextures(layers);}else slot.SetTexture(icon);
+                    if(slot.minLayerCount>1){var layers=new Texture2D[Math.Min(3,slot.maxLayerCount)];layers[0]=AssetDatabase.LoadAssetAtPath<Texture2D>(Root+"/icon-background.png");layers[1]=AssetDatabase.LoadAssetAtPath<Texture2D>(Root+"/icon-foreground.png");if(layers.Length>2)layers[2]=AssetDatabase.LoadAssetAtPath<Texture2D>(Root+"/icon-monochrome.png");slot.SetTextures(layers);}else slot.SetTexture(icon);
                 PlayerSettings.SetPlatformIcons(UnityEditor.Build.NamedBuildTarget.Android,kind,slots);
             }
             Physics.SyncTransforms();if(geometry!=Geometry())throw new Exception("Cosmetics changed collision geometry");

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PickDoll 24주차 검증 결과</title>
+<style>
+body{margin:0;background:#f7f3f5;color:#302733;font:16px/1.7 system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:24px}header{background:#322539;color:white;border-radius:18px;padding:24px}
+h1{line-height:1.2}section{margin:18px 0;padding:20px;background:white;border:1px solid #e4d5dd;border-radius:14px}
+h2{margin-top:0}a{color:#97375d}code{overflow-wrap:anywhere}li+li{margin-top:8px}
+</style>
+</head>
+<body><main>
+<header><h1>PickDoll 24주차 검증 결과</h1><p>Android 일반 출시 후보 0.18.0 · 버전 코드 30 · Google Play 내부 테스트</p></header>
+<section><h2>변경사항</h2>
+<p>흑백 토끼 런처 아이콘과 캐비닛 일러스트를 적용했습니다. 수집 업적을 10개로 늘렸고, 도감과 Play 게임즈 동기화 패널에 한·영 업적 이름과 상태를 표시합니다. 기존 업적 ID 3개와 신규 7개의 Play 게임즈 연결을 유지합니다.</p>
+<p>Play 게임즈 SDK의 App ID 직렬화를 빌드 전후에 검사하고, Play 배포 서명용 Android OAuth를 등록해 내부 테스트 계정의 로그인을 확인했습니다.</p>
+</section>
+<section><h2>검증한 빌드</h2>
+<ul>
+<li>빌드 소스 <code>c4f1b2551648a37c9e3ac5318e6e2ea63c0983b5</code> · 서명 AAB SHA-256 <code>01CC8538B60676BDDAA0B37609B22F51A5A8893AC6B7A56FAA873541F7514155</code>.</li>
+<li>독립 AAB 검사에서 서명, 구조, Release 설정, 16KiB 정렬, App ID와 업적·배지 각 10개를 확인했습니다. Fold5의 Play 설치 APK에서 배포 서명, 정렬과 진단 기능 제외를 다시 확인했습니다.</li>
+<li>Fold5 Android 16에서 온라인 콜드 실행, 자동 로그인, 계정 도감 11개·9종과 게스트 1개 유지, 도감과 동기화 패널의 업적 10개 및 터치 스크롤을 확인했습니다. 수집 10개·고유 3종·6종 달성은 별도 Play 게임즈 앱에서도 확인했습니다.</li>
+<li>코드 28에서 한국어와 영어 업적 행을 실기기로 확인했습니다. 코드 30의 최종 실행에서 이전 ‘재시도 가능’ 표시는 재현되지 않았습니다.</li>
+</ul></section>
+<section><h2>남은 항목</h2>
+<ul>
+<li>이전 SDK의 간헐적인 업적 목록 누락 원인과 클라우드 서버 원본의 캐시 배제 재조회는 확인되지 않았습니다.</li>
+<li>AAB의 최소 API는 26이고 Fold5에 제공된 APK는 최소 API 32로 표시됩니다. API 26~31의 실제 배포와 실행, 다른 단말과 Windows는 이번 최종 검증에서 확인하지 않았습니다.</li>
+<li>스토어 등록정보와 앱 콘텐츠 준비, Analytics 연동 검토가 남았습니다. 신규 업적 공개 게시, 프로덕션 심사 제출 및 배포는 승인 대기입니다.</li>
+</ul>
+<p><a href="https://github.com/shchun/PickDoll/issues/39">24주차 이슈 #39</a></p>
+</section>
+</main></body></html>
