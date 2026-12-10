@@ -35,11 +35,14 @@ namespace PickDoll
             button.localPosition = Vector3.Lerp(button.localPosition, buttonHome - Vector3.up * (cycle.Busy ? .006f : 0), 1 - Mathf.Exp(-24 * dt));
             float wave = .5f + .5f * Mathf.Sin(Time.time * .65f);
             var color = Color.Lerp(new Color(.75f,.30f,.43f), new Color(.40f,.55f,.72f), wave);
-            float brightness = feedback && feedback.Visible ? .85f : .48f;
+            float accent = 0;
+            if (feedback) color = feedback.TintCabinetLed(color, out accent);
+            float brightness = Mathf.Lerp(feedback && feedback.Visible ? .85f : .48f, 1.10f, accent);
+            float diffuseWhite = Mathf.Lerp(.55f, .22f, accent);
             foreach (var strip in diffusers)
             {
                 strip.GetPropertyBlock(properties);
-                properties.SetColor("_BaseColor", Color.Lerp(color, Color.white, .55f));
+                properties.SetColor("_BaseColor", Color.Lerp(color, Color.white, diffuseWhite));
                 properties.SetColor("_EmissionColor", color * brightness);
                 strip.SetPropertyBlock(properties);
             }
