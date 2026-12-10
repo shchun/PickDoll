@@ -30,7 +30,7 @@ namespace PickDoll
             if(Store!=null){if(!Store.Commit(prize.Ticket,prize.SpeciesId,out added))return;}
             else added=receipts.Add(prize.Ticket);
             prize.Delivered=true;
-            if(added){Debug.Log($"PICKDOLL_ACQUIRED count={Count} prize={prize.displayName} floor_contact=true");Acquired?.Invoke(prize);}
+            if(added){LocalAnalytics.PrizeCollected();Debug.Log($"PICKDOLL_ACQUIRED count={Count} prize={prize.displayName} floor_contact=true");Acquired?.Invoke(prize);}
         }
         public void Probe()
         {
@@ -55,6 +55,7 @@ namespace PickDoll
                 else added=receipts.Add(prize.Ticket);
                 prize.Delivered=true;
                 if(added) {
+                    LocalAnalytics.PrizeCollected();
                     if(Debug.isDebugBuild)Debug.Log($"PICKDOLL_ACQUIRED count={Count} prize={prize.displayName} at={body.position}");
                     Acquired?.Invoke(prize);
                 }

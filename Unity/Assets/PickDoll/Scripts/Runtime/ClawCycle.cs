@@ -99,7 +99,9 @@ namespace PickDoll
                 float category = gripVariationEnabled ? Random.value : 1;
                 CurrentWeakGrip = gripVariationEnabled && (weakGripChance >= 1 || category < weakGripChance);
                 CurrentGripScale = EvaluateGrip(category, gripVariationEnabled ? Random.value : .5f);
-                ClearContact();elapsed = 0; verticalVelocity = 0; SetSpring(0); needsOpenSpace=false; Phase = automaticDelivery ? Stage.Preparing : Stage.Lowering; if (!PassiveSuspension) machine.ReleaseControls(); }
+                ClearContact();elapsed = 0; verticalVelocity = 0; SetSpring(0); needsOpenSpace=false; Phase = automaticDelivery ? Stage.Preparing : Stage.Lowering; if (!PassiveSuspension) machine.ReleaseControls();
+                LocalAnalytics.GrabAttempted();
+            }
             else if (Phase == Stage.Carry) { elapsed = 0; Phase = Stage.Opening; }
         }
         public void ResetCycle()
