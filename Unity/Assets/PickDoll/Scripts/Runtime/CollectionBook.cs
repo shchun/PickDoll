@@ -58,7 +58,8 @@ namespace PickDoll {
   private static readonly Color UndiscoveredColor=new Color32(176,176,176,255);
   private void Awake(){
    font=KoreanUi.Typeface;safe=GameObject.Find("Safe Area").transform;
-   var open=Panel("Collection button",safe,new Vector2(.5f,1),new Vector2(0,-129),new Vector2(165,44),new Color(.32f,.14f,.26f));Button(open,"도감",()=>SetOpen(!IsOpen),17);
+   var open=Panel("Collection button",safe,new Vector2(.5f,1),new Vector2(0,-129),new Vector2(180,60),new Color(.32f,.14f,.26f));Button(open,"",()=>SetOpen(!IsOpen),26);
+   HudShortcutIcon.Add(open,false,"도감","Collection");
    var meter=Panel("Combo meter",safe,new Vector2(.5f,0),new Vector2(0,510),new Vector2(290,42),new Color(.16f,.08f,.19f,.8f));meter.GetComponent<SoftPanel>().raycastTarget=false;comboText=Label(meter,"",20);
    blocker=Panel("Collection blocker",safe,new Vector2(.5f,.5f),Vector2.zero,Vector2.zero,new Color(.03f,.02f,.04f,.5f));blocker.anchorMin=Vector2.zero;blocker.anchorMax=Vector2.one;blocker.offsetMin=blocker.offsetMax=Vector2.zero;
    modal=Panel("Collection modal",safe,new Vector2(.5f,.5f),Vector2.zero,Vector2.zero,new Color(.12f,.07f,.16f,.98f));modal.anchorMin=new Vector2(.035f,.06f);modal.anchorMax=new Vector2(.965f,.94f);modal.offsetMin=modal.offsetMax=Vector2.zero;

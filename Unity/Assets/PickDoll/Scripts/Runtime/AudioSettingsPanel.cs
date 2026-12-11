@@ -34,8 +34,9 @@ namespace PickDoll
             safe = GameObject.Find("Safe Area").GetComponent<RectTransform>();
             foreach (var name in new[] { "Sound toggle", "Haptics toggle" })
                 GameObject.Find(name)?.SetActive(false);
-            var entry = Box("Audio settings", safe, new Vector2(0, 1), new Vector2(105, -129), new Vector2(170, 44));
-            Button(entry, "설정", () => SetOpen(!panel.gameObject.activeSelf));
+            var entry = Box("Audio settings", safe, new Vector2(0, 1), new Vector2(105, -129), new Vector2(180, 60));
+            Button(entry, "", () => SetOpen(!panel.gameObject.activeSelf));
+            HudShortcutIcon.Add(entry, true, "설정", "Settings");
             blocker = Box("Settings backdrop", safe, Vector2.zero, Vector2.zero, Vector2.zero);
             blocker.anchorMin = Vector2.zero; blocker.anchorMax = Vector2.one; blocker.offsetMin = blocker.offsetMax = Vector2.zero;
             blocker.GetComponent<SoftPanel>().color = new Color(0, 0, 0, .5f);
