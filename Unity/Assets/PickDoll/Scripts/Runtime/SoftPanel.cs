@@ -3,6 +3,7 @@ using UnityEngine.UI;
 namespace PickDoll
 {
     // Code-native rounded UI: no texture downloads or paid assets.
+    [RequireComponent(typeof(CanvasRenderer))]
     public sealed class SoftPanel : MaskableGraphic
     {
         public float radius=24;
