@@ -112,7 +112,7 @@ namespace PickDoll
             grab.interactable = cycle.CanPress;
             grabText.text = cycle.Phase == ClawCycle.Stage.Carry ? Caption("놓기","Release") :
                 cycle.Busy ? Caption("뽑는 중…","Working…") :
-                cycle.CanPress ? Caption("집기!","Grab!") : Caption("먼저 조준","Aim first");
+                cycle.CanPress ? Caption("집기!","Grab!") : Caption(KoreanUi.MoveToAim,"Aim first");
             grabText.fontSize = 44;
             if (cycle.receiver.Store != null && cycle.receiver.Store.Error != null)
                 status.text = Caption("저장 오류 · 앱 데이터를 삭제하지 마세요","Save error: keep app data");

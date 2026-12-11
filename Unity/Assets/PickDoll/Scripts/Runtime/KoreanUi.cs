@@ -5,7 +5,7 @@ namespace PickDoll
     public static class KoreanUi
     {
         public const string Grab = "집기!";
-        public const string MoveToAim = "먼저 조준";
+        public const string MoveToAim = "조준";
         public const string Busy = "뽑는 중…";
         public const string Undiscovered = "미발견";
 
