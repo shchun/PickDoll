@@ -20,7 +20,11 @@ namespace PickDoll.Editor
         const string ReportFileName = "build-report.txt";
         const string ClaimSuffix = ".pickdoll-week18-build.claim";
 
-        public static void BuildExistingAndroid()
+        public static void BuildExistingAndroid() => Build(false);
+
+        public static void BuildLocalFirebaseAndroid() => Build(true);
+
+        static void Build(bool firebase)
         {
             if (!Application.isBatchMode)
                 throw new BuildFailedException("This entry point requires Unity batch mode.");
@@ -45,11 +49,13 @@ namespace PickDoll.Editor
 
                 string projectRoot = Directory.GetParent(Application.dataPath).FullName;
                 string validation = ValidateInputs(projectRoot);
+                LocalFirebaseBuildGuard.Requested = firebase;
                 var options = new BuildPlayerOptions
                 {
                     scenes = new[] { ScenePath },
                     locationPathName = outputPath,
                     target = BuildTarget.Android,
+                    extraScriptingDefines = firebase ? new[] { LocalFirebaseBuildGuard.Define } : Array.Empty<string>(),
                     options = BuildOptions.Development
                 };
 
@@ -81,6 +87,7 @@ namespace PickDoll.Editor
             }
             finally
             {
+                LocalFirebaseBuildGuard.Requested = false;
                 if (ownsOutputClaim && outputClaim != null)
                 {
                     try { outputClaim.Dispose(); }

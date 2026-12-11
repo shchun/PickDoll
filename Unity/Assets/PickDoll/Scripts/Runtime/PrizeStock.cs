@@ -27,7 +27,7 @@ namespace PickDoll
         public struct Pose {public Vector3 position;public Quaternion rotation;}
         public void Restock() {
             if(WeekTwentyTwoPoseFixture.TryRestock(this))return;
-            if(naturalArrangement){ApplyNatural(Environment.TickCount);return;}
+            if(naturalArrangement){ApplyNatural(Environment.TickCount);LocalAnalytics.RoundStarted();return;}
             var slots=Layout(Environment.TickCount,prizes.Length);
             for(int i=0;i<prizes.Length;i++) {
                 var body=prizes[i];body.gameObject.SetActive(true);body.isKinematic=false;
@@ -36,6 +36,7 @@ namespace PickDoll
                 body.GetComponent<PrizeIdentity>().Rearm();body.WakeUp();
             }
             Physics.SyncTransforms();
+            LocalAnalytics.RoundStarted();
         }
         public static Bounds BoundsAt(Rigidbody body,Vector3 position,Quaternion rotation) {
             var result=new Bounds();bool first=true;
