@@ -48,7 +48,6 @@ namespace PickDoll {
   private sealed class Card {
    public SoftPanel border;
    public RawImage icon;
-   public Text name, quantity;
    public int count=-1;
    public RenderTexture thumbnail;
    public bool thumbnailUnlocked;
@@ -225,15 +224,10 @@ namespace PickDoll {
     var faceGraphic=face.GetComponent<SoftPanel>();faceGraphic.raycastTarget=false;
     button.targetGraphic=faceGraphic;
     var iconRect=new GameObject("Plush thumbnail",typeof(RectTransform),typeof(RawImage)).GetComponent<RectTransform>();
-    iconRect.SetParent(face,false);iconRect.anchorMin=iconRect.anchorMax=new Vector2(.5f,1);
-    iconRect.anchoredPosition=new Vector2(0,-51);iconRect.sizeDelta=new Vector2(88,88);
+    iconRect.SetParent(face,false);iconRect.anchorMin=iconRect.anchorMax=new Vector2(.5f,.5f);
+    iconRect.anchoredPosition=Vector2.zero;iconRect.sizeDelta=new Vector2(136,136);
     var icon=iconRect.GetComponent<RawImage>();icon.raycastTarget=false;icon.enabled=false;
-    var name=Label(face,"",22);
-    Place(name.rectTransform,Vector2.zero,Vector2.right,new Vector2(8,32),new Vector2(-8,60));
-    name.resizeTextMinSize=16;
-    var quantity=Label(face,"",19);
-    Place(quantity.rectTransform,Vector2.zero,Vector2.right,new Vector2(8,7),new Vector2(-8,32));
-    cards[i]=new Card{border=border,icon=icon,name=name,quantity=quantity};
+    cards[i]=new Card{border=border,icon=icon};
    }
   }
   private void LayoutCards(){
@@ -335,9 +329,6 @@ namespace PickDoll {
     int count=receiver.Store?.CountFor(id.SpeciesId)??0;
     if(count==card.count)continue;
     card.count=count;
-    card.name.text=count>0?KoreanUi.PrizeName(id.SpeciesId,id.displayName):KoreanUi.Undiscovered;
-    card.name.color=count>0?LabelColor:UndiscoveredColor;
-    card.quantity.text=count>0?count.ToString():"";
     card.icon.enabled=card.thumbnail&&card.thumbnail.IsCreated()&&card.thumbnailUnlocked==(count>0);
    }
   }

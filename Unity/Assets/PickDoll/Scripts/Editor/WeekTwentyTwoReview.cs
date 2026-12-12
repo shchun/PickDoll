@@ -99,30 +99,28 @@ namespace PickDoll.Editor
             var safe = canvas.transform.Find("Safe Area");
             var modal = safe.Find("Collection modal");
             var list = modal.GetComponentInChildren<ScrollRect>(true);
-            var cards = list.content.Cast<Transform>().Select(card => card.GetComponentsInChildren<Text>(true)).ToArray();
-            Require(cards.Length == Species.Length && cards.All(card => card.Length == 2),
-                "Expected one name and one quantity per catalog card.");
-            var registeredColor = (Color32)new Color(1, .93f, .88f);
-            var undiscoveredColor = new Color32(176, 176, 176, 255);
+            var cards = list.content.Cast<Transform>().ToArray();
+            Require(cards.Length == Species.Length && cards.All(card =>
+                card.GetComponentsInChildren<Text>(true).Length == 0 &&
+                card.GetComponentsInChildren<RawImage>(true).Length == 1 &&
+                card.GetComponent<Button>()), "Expected image-only selectable catalog cards.");
+            var caption = modal.Find("Selected plush name").GetComponentInChildren<Text>(true);
+            var previewField = typeof(CollectionBook).GetField("preview", BindingFlags.Instance | BindingFlags.NonPublic);
             void CheckCard(int index, bool discovered)
             {
+                if (previewField.GetValue(book) is Transform preview && preview)
+                    UnityEngine.Object.DestroyImmediate(preview.gameObject);
+                cards[index].GetComponent<Button>().onClick.Invoke();
                 var identity = book.models[index].GetComponent<PrizeIdentity>();
-                var name = cards[index][0];
-                var quantity = cards[index][1];
-                Require(discovered
-                    ? name.text == KoreanUi.PrizeName(identity.SpeciesId, identity.displayName) &&
-                        quantity.text == "1" && ((Color32)name.color).Equals(registeredColor) &&
-                        ((Color32)quantity.color).Equals(registeredColor)
-                    : name.text == KoreanUi.Undiscovered && string.IsNullOrEmpty(quantity.text) &&
-                        ((Color32)name.color).Equals(undiscoveredColor), "Incorrect catalog card " + Species[index]);
+                string expected = discovered
+                    ? KoreanUi.PrizeName(identity.SpeciesId, identity.displayName) + "  /  1"
+                    : "아직 이 인형을 뽑지 못했어요.";
+                Require(book.SelectedIndex == index && caption.text == expected &&
+                    ((Color32)cards[index].GetComponent<SoftPanel>().color).Equals((Color32)new Color(.99f,.72f,.43f)),
+                    "Incorrect selected catalog detail or border for " + Species[index]);
             }
-            var report = new List<string> { "catalog=12 round=7 eligible=12 layouts=2048 legacy=7" };
-            for (int i = 0; i < cards.Length; i++)
-            {
-                CheckCard(i, i < 7);
-                Color32 color = cards[i][0].color;
-                report.Add($"{Species[i]} text={cards[i][0].text} quantity={cards[i][1].text} color=#{color.r:X2}{color.g:X2}{color.b:X2}");
-            }
+            var report = new List<string> { "catalog=12 round=7 eligible=12 layouts=2048 legacy=7", "image-only cards=12" };
+            for (int i = 0; i < cards.Length; i++) CheckCard(i, i < 7);
             foreach (Transform panel in safe) panel.gameObject.SetActive(panel == modal);
             var camera = Camera.main;
             const int captureLayer = 30;
@@ -146,7 +144,7 @@ namespace PickDoll.Editor
             var reopened = new CollectionStore(savePath);
             Require(reopened.Total == Species.Length && Species.All(id => reopened.CountFor(id) == 1) &&
                 File.ReadAllText(oldPath) == legacy, "Reopened save lost receipts or changed the legacy save.");
-            report.Add("All five gray cards restored the discovered foreground after receipt and refresh.");
+            report.Add("All five locked species show the discovered name and quantity in the selected detail after receipt.");
             report.Add("Reopened save has one receipt per species and preserves the legacy file.");
             File.WriteAllLines(Path.Combine(root, "catalog.txt"), report);
         }
