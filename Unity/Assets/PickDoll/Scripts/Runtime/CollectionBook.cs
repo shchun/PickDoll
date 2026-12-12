@@ -28,6 +28,7 @@ namespace PickDoll {
   private int speciesTotal, collectedSpecies;
   private Text[] achievementProgress;
   private RawImage[] achievementIcons;
+  private Material neutralBadge;
   private int displayedTotal=-1;
   private bool displayedGuest, achievementsInEnglish;
   private int displayedSpecies;
@@ -58,7 +59,7 @@ namespace PickDoll {
   private void Awake(){
    font=KoreanUi.Typeface;safe=GameObject.Find("Safe Area").transform;
    var open=Panel("Collection button",safe,new Vector2(.5f,1),new Vector2(0,-129),new Vector2(180,60),new Color(.32f,.14f,.26f));Button(open,"",()=>SetOpen(!IsOpen),26);
-   HudShortcutIcon.Add(open,false,"도감","Collection");
+   HudShortcutIcon.Add(open,HudShortcutIcon.Shape.Book,"도감","Collection");
    var meter=Panel("Combo meter",safe,new Vector2(.5f,0),new Vector2(0,510),new Vector2(290,42),new Color(.16f,.08f,.19f,.8f));meter.GetComponent<SoftPanel>().raycastTarget=false;comboText=Label(meter,"",20);
    blocker=Panel("Collection blocker",safe,new Vector2(.5f,.5f),Vector2.zero,Vector2.zero,new Color(.03f,.02f,.04f,.5f));blocker.anchorMin=Vector2.zero;blocker.anchorMax=Vector2.one;blocker.offsetMin=blocker.offsetMax=Vector2.zero;
    modal=Panel("Collection modal",safe,new Vector2(.5f,.5f),Vector2.zero,Vector2.zero,new Color(.12f,.07f,.16f,.98f));modal.anchorMin=new Vector2(.035f,.06f);modal.anchorMax=new Vector2(.965f,.94f);modal.offsetMin=modal.offsetMax=Vector2.zero;
@@ -83,11 +84,13 @@ namespace PickDoll {
   private void CreateAchievements(){
    achievementsInEnglish=Application.systemLanguage==SystemLanguage.English;
    var open=Panel("Open collection achievements",modal,Vector2.up,new Vector2(74,-40),new Vector2(125,48),new Color(.32f,.14f,.26f));
-   Button(open,achievementsInEnglish?"Badges":"업적",()=>SetAchievements(true),20);
+   Button(open,"",()=>SetAchievements(true),20);
+   HudShortcutIcon.Add(open,HudShortcutIcon.Shape.Trophy,"업적","Achievements");
    achievements=Panel("Collection achievements",modal,Vector2.zero,Vector2.zero,Vector2.zero,new Color(.12f,.07f,.16f));
    Place(achievements,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
    var back=Panel("Back to collection",achievements,Vector2.up,new Vector2(74,-40),new Vector2(125,48),new Color(.32f,.14f,.26f));
-   Button(back,achievementsInEnglish?"Collection":"도감",()=>SetAchievements(false),20);
+   Button(back,"",()=>SetAchievements(false),20);
+   HudShortcutIcon.Add(back,HudShortcutIcon.Shape.Back,"도감으로 돌아가기","Back to collection");
    var close=Panel("Close achievements",achievements,Vector2.one,new Vector2(-74,-40),new Vector2(125,48),new Color(.63f,.23f,.41f));
    Button(close,achievementsInEnglish?"Close":"닫기",()=>SetOpen(false),20);
    var heading=Panel("Achievement heading",achievements,Vector2.up,Vector2.zero,Vector2.zero,Color.clear);
@@ -140,6 +143,7 @@ namespace PickDoll {
    if(!value)return;
    list.StopMovement();
    achievements.SetAsLastSibling();
+   if(!neutralBadge)neutralBadge=new Material(Resources.Load<Shader>("NeutralBadge"));
    for(int i=0;i<achievementIcons.Length;i++)
     if(!achievementIcons[i].texture)achievementIcons[i].texture=Resources.Load<Texture2D>("CollectionBadges/"+achievementRules[i].Badge);
    RefreshAchievements();
@@ -161,7 +165,7 @@ namespace PickDoll {
     int goal=rule.Threshold;
     int progress=rule.Progress(total,species);
     bool earned=progress>=goal;
-    achievementIcons[i].color=earned?Color.white:new Color(.66f,.66f,.70f);
+    achievementIcons[i].material=earned?null:neutralBadge;
     achievementProgress[i].color=earned?LabelColor:UndiscoveredColor;
     string progressLabel=Mathf.Min(progress,goal)+" / "+goal;
     achievementProgress[i].text=achievementsInEnglish
@@ -379,6 +383,7 @@ namespace PickDoll {
    if(stage)Destroy(stage.gameObject);
    if(texture){texture.Release();Destroy(texture);}
    if(silhouette)Destroy(silhouette);
+   if(neutralBadge)Destroy(neutralBadge);
    if(cards!=null)foreach(var card in cards)
     if(card.thumbnail){card.thumbnail.Release();Destroy(card.thumbnail);}
   }
