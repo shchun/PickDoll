@@ -28,6 +28,7 @@ namespace PickDoll {
   private int speciesTotal, collectedSpecies;
   private Text[] achievementProgress;
   private RawImage[] achievementIcons;
+  private Material neutralBadge;
   private int displayedTotal=-1;
   private bool displayedGuest, achievementsInEnglish;
   private int displayedSpecies;
@@ -140,6 +141,7 @@ namespace PickDoll {
    if(!value)return;
    list.StopMovement();
    achievements.SetAsLastSibling();
+   if(!neutralBadge)neutralBadge=new Material(Resources.Load<Shader>("NeutralBadge"));
    for(int i=0;i<achievementIcons.Length;i++)
     if(!achievementIcons[i].texture)achievementIcons[i].texture=Resources.Load<Texture2D>("CollectionBadges/"+achievementRules[i].Badge);
    RefreshAchievements();
@@ -161,7 +163,7 @@ namespace PickDoll {
     int goal=rule.Threshold;
     int progress=rule.Progress(total,species);
     bool earned=progress>=goal;
-    achievementIcons[i].color=earned?Color.white:new Color(.66f,.66f,.70f);
+    achievementIcons[i].material=earned?null:neutralBadge;
     achievementProgress[i].color=earned?LabelColor:UndiscoveredColor;
     string progressLabel=Mathf.Min(progress,goal)+" / "+goal;
     achievementProgress[i].text=achievementsInEnglish
@@ -379,6 +381,7 @@ namespace PickDoll {
    if(stage)Destroy(stage.gameObject);
    if(texture){texture.Release();Destroy(texture);}
    if(silhouette)Destroy(silhouette);
+   if(neutralBadge)Destroy(neutralBadge);
    if(cards!=null)foreach(var card in cards)
     if(card.thumbnail){card.thumbnail.Release();Destroy(card.thumbnail);}
   }
