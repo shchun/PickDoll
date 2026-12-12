@@ -6,17 +6,18 @@ namespace PickDoll
     [RequireComponent(typeof(CanvasRenderer))]
     internal sealed class HudShortcutIcon : MaskableGraphic
     {
-        bool gear;
+        internal enum Shape { Book, Gear, Trophy, Back }
+        Shape shape;
         internal string AccessibleName { get; private set; }
 
-        internal static void Add(RectTransform target, bool gear, string korean, string english)
+        internal static void Add(RectTransform target, Shape shape, string korean, string english)
         {
             string label = Application.systemLanguage == SystemLanguage.English ? english : korean;
             var rect = new GameObject(label, typeof(RectTransform)).GetComponent<RectTransform>();
             rect.SetParent(target, false);
             rect.sizeDelta = new Vector2(40, 40);
             var icon = rect.gameObject.AddComponent<HudShortcutIcon>();
-            icon.gear = gear;
+            icon.shape = shape;
             icon.AccessibleName = label;
             icon.color = new Color(1, .94f, .91f);
             icon.raycastTarget = false;
@@ -26,7 +27,31 @@ namespace PickDoll
         protected override void OnPopulateMesh(VertexHelper mesh)
         {
             mesh.Clear();
-            if (gear)
+            if (shape == Shape.Back)
+            {
+                var tip = new Vector2(-15, 0);
+                Stroke(mesh, new Vector2(-3, 11), tip);
+                Stroke(mesh, tip, new Vector2(-3, -11));
+                Stroke(mesh, tip, new Vector2(15, 0));
+                return;
+            }
+
+            if (shape == Shape.Trophy)
+            {
+                Quad(mesh, new Vector2(-10, 14), new Vector2(10, 14), new Vector2(8, 1), new Vector2(-8, 1));
+                Quad(mesh, new Vector2(-8, 1), new Vector2(8, 1), new Vector2(3, -5), new Vector2(-3, -5));
+                Stroke(mesh, new Vector2(-9, 10), new Vector2(-16, 10));
+                Stroke(mesh, new Vector2(-16, 10), new Vector2(-14, 3));
+                Stroke(mesh, new Vector2(-14, 3), new Vector2(-8, 1));
+                Stroke(mesh, new Vector2(9, 10), new Vector2(16, 10));
+                Stroke(mesh, new Vector2(16, 10), new Vector2(14, 3));
+                Stroke(mesh, new Vector2(14, 3), new Vector2(8, 1));
+                Stroke(mesh, new Vector2(0, -5), new Vector2(0, -13));
+                Stroke(mesh, new Vector2(-9, -13), new Vector2(9, -13));
+                return;
+            }
+
+            if (shape == Shape.Gear)
             {
                 const int segments = 32;
                 for (int i = 0; i < segments; i++)
