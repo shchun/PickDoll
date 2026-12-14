@@ -24,3 +24,5 @@ __pycache__/
 /Unity/Assets/Plugins/Android/PickDollLocalFirebase.meta
 google-services.json
 google-services-desktop.json
+
+/docs/operations/.local/
